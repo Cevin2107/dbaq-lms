@@ -75,6 +75,8 @@ export async function exportToImage(elementId: string, filename: string) {
       backgroundColor: "#f8fafc",
       pixelRatio: 2,
       cacheBust: true,
+      // VietQR uses the same image path with different amounts and transfer notes.
+      includeQueryParams: true,
       width: targetWidth,
       height: targetHeight,
       style: {
