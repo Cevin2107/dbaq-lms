@@ -277,7 +277,7 @@ export function OverviewTab({ assignmentId, initialData, initialQuestions = [] }
     try {
       const res = await fetch(`/api/admin/assignments/${assignmentId}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Xóa thất bại");
-      router.push("/admin/dashboard");
+      router.push("/admin/assignments");
     } catch (err) {
       setToast({ message: "Không thể xóa bài tập", type: "error" });
     }

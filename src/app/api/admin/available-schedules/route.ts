@@ -23,6 +23,54 @@ export async function GET(req: NextRequest) {
   }
 }
 
+export async function PATCH(req: NextRequest) {
+  if (!(await checkAdminAuth())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = await req.json().catch(() => null);
+    const day = body?.day_of_week;
+    const shift = body?.shift_id;
+    if (!Number.isInteger(day) || day < 2 || day > 8 ||
+        typeof shift !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(shift)) {
+      return NextResponse.json({ error: "Thông tin ca học không hợp lệ." }, { status: 400 });
+    }
+    const db = createSupabaseAdmin();
+    const { error } = await (db.from("available_schedules") as any)
+      .upsert({ day_of_week: day, shift_id: shift }, { onConflict: "day_of_week,shift_id", ignoreDuplicates: true });
+    if (error?.code === "23503") return NextResponse.json({ error: "Khung giờ không còn tồn tại." }, { status: 409 });
+    if (error) throw error;
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Failed to open schedule slot", error);
+    return NextResponse.json({ error: "Không thể mở ca." }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  if (!(await checkAdminAuth())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const id = req.nextUrl.searchParams.get("id");
+    if (!id || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
+      return NextResponse.json({ error: "Thông tin ca học không hợp lệ." }, { status: 400 });
+    }
+    const db = createSupabaseAdmin();
+    const { data: closed, error } = await db.rpc("close_empty_schedule_slot", { slot_id: id } as never);
+    if (error) throw error;
+    if (!closed) {
+      return NextResponse.json({ error: "Ca này vừa có học sinh đăng ký và chưa được đóng." }, { status: 409 });
+    }
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Failed to close empty schedule slot", error);
+    return NextResponse.json({ error: "Không thể đóng ca trống." }, { status: 500 });
+  }
+}
+
 export async function POST(req: NextRequest) {
   const isAuth = await checkAdminAuth();
   if (!isAuth) {

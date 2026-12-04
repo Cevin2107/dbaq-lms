@@ -29,6 +29,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { Footer } from '@/components/Footer';
 import { startAuthentication, browserSupportsWebAuthn } from '@simplewebauthn/browser';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { getStudentReturnPath } from '@/lib/studentReturnPath';
 
 type AuthMode = 'login' | 'signup' | 'forgot-password';
 type FeatureId = 'assignments' | 'schedule' | 'progress';
@@ -98,6 +99,7 @@ export function AuthPortal({ initialMode = 'login' }: AuthPortalProps) {
   
   const router = useRouter();
   const searchParams = useSearchParams();
+  const returnPath = getStudentReturnPath(searchParams.get('redirect') ?? searchParams.get('redirectedFrom'));
   const { addToast } = useToast();
 
   useEffect(() => {
@@ -116,7 +118,7 @@ export function AuthPortal({ initialMode = 'login' }: AuthPortalProps) {
     setMode(newMode);
     if (typeof window !== 'undefined') {
       const targetUrl = newMode === 'signup' ? '/signup' : newMode === 'forgot-password' ? '/forgot-password' : '/login';
-      window.history.replaceState(null, '', targetUrl);
+      window.history.replaceState(null, '', returnPath === '/' ? targetUrl : `${targetUrl}?redirect=${encodeURIComponent(returnPath)}`);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -174,7 +176,7 @@ export function AuthPortal({ initialMode = 'login' }: AuthPortalProps) {
       variant: 'success',
       duration: 3000,
     });
-    router.push('/');
+    router.replace(returnPath);
     router.refresh();
   };
 

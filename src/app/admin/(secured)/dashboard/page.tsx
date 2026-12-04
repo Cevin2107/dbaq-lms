@@ -1,9 +1,9 @@
 'use client';
 
+import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useAdminAssignments } from "@/features/admin/hooks/useAdminAssignments";
-import DatabaseSizeCard from "@/components/DatabaseSizeCard";
 import { MathText } from "@/components/MathText";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
@@ -18,10 +18,8 @@ import {
   RefreshCw,
   Copy,
   ChevronRight,
-  Sparkles,
   CheckCircle2,
   CalendarDays,
-  GraduationCap,
   FileText,
   ArrowUpRight,
   Check
@@ -94,6 +92,7 @@ export default function AdminDashboardPage() {
   const { addToast } = useToast();
 
   const [statsData, setStatsData] = useState<DashboardStatsData | null>(null);
+  const [statsError, setStatsError] = useState(false);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showCreateAssignmentModal, setShowCreateAssignmentModal] = useState(false);
@@ -113,49 +112,53 @@ export default function AdminDashboardPage() {
   }>>([]);
 
   const [togglingKeys, setTogglingKeys] = useState<Record<string, boolean>>({});
+  const attendancePending = useRef(false);
 
-  // Active day filter for weekly teaching schedule tab
-  const todayJsDay = new Date().getDay();
+  const vietnamToday = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const todayJsDay = vietnamToday.getUTCDay();
   const todayDayOfWeek = todayJsDay === 0 ? 8 : todayJsDay + 1;
   const [selectedDay, setSelectedDay] = useState<number>(todayDayOfWeek);
   const dayTabsRef = useRef<Record<number, HTMLButtonElement | null>>({});
 
   useEffect(() => {
-    dayTabsRef.current[selectedDay]?.scrollIntoView({
-      behavior: "smooth",
-      block: "nearest",
-      inline: "center",
-    });
+    const tab = dayTabsRef.current[selectedDay];
+    const strip = tab?.parentElement;
+    if (!tab || !strip) return;
+    const centered = tab.getBoundingClientRect().left - strip.getBoundingClientRect().left +
+      strip.scrollLeft - (strip.clientWidth - tab.clientWidth) / 2;
+    strip.scrollTo({ left: centered });
   }, [selectedDay]);
 
   const getTargetDateForDayOfWeek = (targetDayValue: number): Date => {
-    const today = new Date();
-    const currentJsDay = today.getDay();
+    const today = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const currentJsDay = today.getUTCDay();
     const currentDayValue = currentJsDay === 0 ? 8 : currentJsDay + 1;
     const diff = targetDayValue - currentDayValue;
     const target = new Date(today);
-    target.setDate(today.getDate() + diff);
+    target.setUTCDate(today.getUTCDate() + diff);
     return target;
   };
 
   const formatDateIso = (d: Date): string => {
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
+    const year = d.getUTCFullYear();
+    const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(d.getUTCDate()).padStart(2, "0");
     return `${year}-${month}-${day}`;
   };
 
   const formatDateShortVi = (d: Date): string => {
-    const day = String(d.getDate()).padStart(2, "0");
-    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getUTCDate()).padStart(2, "0");
+    const month = String(d.getUTCMonth() + 1).padStart(2, "0");
     return `${day}/${month}`;
   };
 
   const fetchDashboardStats = async (optimisticNewSession?: any, deletedSessionId?: string) => {
     try {
       const res = await fetch(`/api/admin/dashboard-stats?_t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("Dashboard data unavailable");
       if (res.ok) {
         const data = await res.json();
+        setStatsError(false);
         setStatsData(data);
         if (data.monthlySessions) {
           setMonthlySessions((prev) => {
@@ -175,6 +178,7 @@ export default function AdminDashboardPage() {
       }
     } catch (err) {
       console.error("Failed to fetch dashboard stats:", err);
+      setStatsError(true);
     } finally {
       setIsLoadingStats(false);
       setIsRefreshing(false);
@@ -192,13 +196,20 @@ export default function AdminDashboardPage() {
     const subjectNameVi = subject === "Toan" ? "Toán" : "Lý";
     const toggleKey = `${shiftStudentName}-${targetDateStr}-${subject}`;
 
-    if (togglingKeys[toggleKey]) return;
+    const isCurrentMonth = targetDateStr.slice(0, 7) === formatDateIso(vietnamToday).slice(0, 7);
+    if (attendancePending.current || statsError || targetDateStr > formatDateIso(vietnamToday)) return;
+    const matching = scheduleStudents.filter((student) =>
+      student.name.trim().toLowerCase() === shiftStudentName.trim().toLowerCase());
+    if (matching.length > 1) {
+      addToast({ title: "Có nhiều học sinh trùng tên", description: "Mở Lịch dạy, chọn đúng hồ sơ rồi ghi buổi.", variant: "error" });
+      return;
+    }
+    if (!matching.length && !window.confirm(`Tạo hồ sơ lịch dạy cho ${shiftStudentName} với mức 200.000 đ/buổi và ghi buổi ${subjectNameVi}?`)) return;
+    attendancePending.current = true;
     setTogglingKeys((prev) => ({ ...prev, [toggleKey]: true }));
 
     try {
-      let matchedStudent = scheduleStudents.find(
-        (s) => s.name.trim().toLowerCase() === shiftStudentName.trim().toLowerCase()
-      );
+      let matchedStudent = matching[0];
 
       if (!matchedStudent) {
         const newSt = await addStudent(shiftStudentName, 200000, "#0066cc");
@@ -210,8 +221,7 @@ export default function AdminDashboardPage() {
 
       const existingSession = monthlySessions.find(
         (s) =>
-          ((studentId && s.student_id === studentId) ||
-            (s.studentName && s.studentName.trim().toLowerCase() === shiftStudentName.trim().toLowerCase())) &&
+          s.student_id === studentId &&
           s.teaching_date === targetDateStr &&
           (s.subject === subject ||
             (subject === "Toan" && s.subject === "Toán") ||
@@ -219,10 +229,11 @@ export default function AdminDashboardPage() {
       );
 
       if (existingSession) {
+        if (!window.confirm(`Bỏ buổi ${subjectNameVi} ngày ${formattedDateVi} của ${shiftStudentName}?`)) return;
         // Optimistic UI state removal
         setMonthlySessions((prev) => prev.filter((s) => s.id !== existingSession.id));
         setStatsData((prev) => {
-          if (!prev) return prev;
+          if (!prev || !isCurrentMonth) return prev;
           return {
             ...prev,
             summary: {
@@ -274,7 +285,7 @@ export default function AdminDashboardPage() {
         // Optimistic UI state addition
         setMonthlySessions((prev) => [...prev, newSessionItem]);
         setStatsData((prev) => {
-          if (!prev) return prev;
+          if (!prev || !isCurrentMonth) return prev;
           return {
             ...prev,
             summary: {
@@ -316,6 +327,7 @@ export default function AdminDashboardPage() {
       });
       fetchDashboardStats();
     } finally {
+      attendancePending.current = false;
       setTogglingKeys((prev) => ({ ...prev, [toggleKey]: false }));
     }
   };
@@ -363,136 +375,45 @@ export default function AdminDashboardPage() {
   const studentsList = statsData?.students || [];
   const weeklyShiftsByDay = statsData?.weeklyShiftsByDay || {};
   const currentDayShifts = weeklyShiftsByDay[selectedDay] || [];
+  const viewedDate = formatDateIso(getTargetDateForDayOfWeek(selectedDay));
+  const currentDate = formatDateIso(vietnamToday);
+  const futureDate = viewedDate > currentDate;
+  const attendanceBusy = Object.values(togglingKeys).some(Boolean);
 
   return (
-    <div className="container-custom admin-page min-w-0 space-y-5 py-5 pb-20 animate-fade-in sm:space-y-6 sm:py-7 md:space-y-8 md:py-8 lg:pb-8">
-      {/* Header with Glassmorphic Card */}
-      <div className="rounded-[2.5rem] bg-gradient-to-br from-white via-blue-50/50 to-sky-50/30 dark:from-[#18181b]/90 dark:via-[#141418]/80 dark:to-blue-950/25 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_16px_45px_rgba(0,102,204,0.06)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.6)] p-6 sm:p-8 md:p-10 transition-all">
-        <div className="flex flex-col gap-5 sm:gap-6 md:flex-row md:items-center md:justify-between">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-500/10 dark:bg-blue-500/15 text-[#0066cc] dark:text-blue-300 text-xs font-bold border border-blue-500/20 shadow-sm backdrop-blur-md">
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>Hệ thống Quản lý Học tập & Lịch dạy LMS Pro</span>
+    <div className={adminPageStyle}>
+      <AdminPageHeader title="Tổng quan" description={`Hoạt động giảng dạy tháng ${summary.currentMonth}/${summary.currentYear}`}
+        actions={<>
+          <a href="#attendance" className="inline-flex min-h-10 items-center gap-2 rounded-full bg-blue-50 px-3 text-sm font-semibold text-[#0066cc] hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300"><CalendarDays className="size-4" aria-hidden /> Điểm danh</a>
+          <Button variant="outline" onClick={handleRefresh} disabled={isLoadingStats} loading={isRefreshing}><RefreshCw className="size-4" /> Làm mới</Button>
+          <Button variant="brand" onClick={() => setShowCreateAssignmentModal(true)}><Plus className="size-4" /> Tạo bài tập</Button>
+        </>} />
+      {statsError && (
+        <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+          {statsData ? "Số liệu mới chưa tải được. Đang hiển thị dữ liệu lần tải trước." : "Chưa tải được số liệu tổng quan."} Bấm Làm mới để thử lại.
+        </p>
+      )}
+
+      <section aria-label="Công việc và số liệu" className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+        {[
+          { href: "/admin/schedule", label: "Buổi dạy tháng này", action: "Điểm danh và học phí", value: summary.totalMonthlySessions, waiting: isLoadingStats, icon: CalendarDays, color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" },
+          { href: "/admin/teaching-schedule", label: "Ca đã đăng ký", action: "Xếp lịch tuần", value: summary.totalWeeklyShifts, waiting: isLoadingStats, icon: Clock, color: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" },
+          { href: "/admin/assignments", label: "Bài đang hiển thị", action: "Kho bài tập", value: summary.visibleAssignments, waiting: isAssignmentsLoading, icon: BookOpen, color: "bg-blue-50 text-[#0066cc] dark:bg-blue-950 dark:text-blue-300" },
+          { href: "/admin/stats", label: "Học sinh có tài khoản", action: "Tra cứu kết quả", value: summary.totalSystemStudents, waiting: isLoadingStats, icon: Users, color: "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300" },
+        ].map(({ href, label, action, value, waiting, icon: Icon, color }) => (
+          <Link key={href} href={href} className="group flex min-w-0 flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:border-blue-400 dark:border-white/10 dark:bg-[#1d1d1f] dark:hover:border-blue-500 sm:p-4">
+            <div className="flex items-start justify-between gap-1">
+              <span className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${color}`}><Icon className="size-[18px]" aria-hidden /></span>
+              <ChevronRight className="mt-0.5 size-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5" aria-hidden />
             </div>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#1d1d1f] dark:text-white tracking-tight">
-              Tổng quan Hệ thống
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-xl leading-relaxed">
-              Theo dõi danh sách học sinh chính thức, số buổi học trong Tháng {summary.currentMonth}/{summary.currentYear} và lịch dạy cố định trong tuần.
-            </p>
-          </div>
-
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleRefresh}
-              disabled={isRefreshing || isLoadingStats}
-              loading={isRefreshing}
-              className="w-full rounded-full bg-white/80 px-2 py-2 text-[11px] font-semibold text-slate-700 shadow-sm transition-all duration-300 ease-spring hover:-translate-y-0.5 hover:bg-black/[0.04] active:scale-95 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10 sm:w-auto sm:px-4 sm:text-xs"
-            >
-              <RefreshCw className="h-4 w-4 mr-1.5" />
-              <span>Làm mới</span>
-            </Button>
-
-            <Link href="/admin/teaching-schedule">
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full rounded-full bg-white/80 px-2 py-2 text-[11px] font-semibold text-[#0066cc] shadow-sm transition-all duration-300 ease-spring hover:-translate-y-0.5 hover:bg-blue-500/10 active:scale-95 dark:border-white/10 dark:bg-white/5 dark:text-blue-400 dark:hover:bg-blue-500/20 sm:w-auto sm:px-4 sm:text-xs"
-              >
-                <Clock className="h-4 w-4 mr-1.5 text-[#0066cc] dark:text-blue-400" />
-                <span>Đăng ký ca dạy</span>
-              </Button>
-            </Link>
-
-            <Button
-              variant="brand"
-              size="sm"
-              onClick={() => setShowCreateAssignmentModal(true)}
-              className="col-span-2 w-full rounded-full bg-[#0066cc] px-5 py-2 text-xs font-semibold shadow-lg shadow-blue-500/25 transition-all duration-300 ease-spring hover:-translate-y-0.5 hover:bg-[#005bb5] hover:shadow-xl active:scale-95 sm:col-auto sm:w-auto"
-            >
-              <Plus className="h-4 w-4 mr-1.5" />
-              <span>Tạo bài mới</span>
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* Visual Stat Overview Cards - Replaced Old Cards */}
-      <div className="admin-stat-grid grid grid-cols-2 gap-2.5 sm:gap-5 lg:grid-cols-4 lg:gap-6">
-        {/* Card 1: Học sinh Hệ thống */}
-        <div className="admin-stat-card group flex min-w-0 flex-col justify-between rounded-[1.25rem] border border-white/80 bg-white/80 p-3 shadow-[0_8px_30px_rgba(0,0,0,0.04)] backdrop-blur-2xl transition-all duration-300 ease-spring hover:-translate-y-1 hover:border-blue-500/30 hover:shadow-[0_16px_40px_rgba(0,102,204,0.12)] dark:border-white/10 dark:bg-[#18181b]/80 dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] sm:rounded-[2rem] sm:p-6">
-          <div className="mb-2 flex items-center justify-between gap-1 sm:mb-4">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-blue-500/20 bg-blue-500/10 text-[#0066cc] transition-transform duration-300 group-hover:scale-110 dark:bg-blue-500/15 dark:text-blue-400 sm:h-12 sm:w-12 sm:rounded-2xl">
-              <GraduationCap className="h-5 w-5 sm:h-7 sm:w-7" />
+            <div>
+              <p className="text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">{waiting || (statsError && !statsData && href !== "/admin/assignments") ? "—" : value}</p>
+              <p className="mt-0.5 text-xs font-medium text-slate-600 dark:text-slate-400">{label}</p>
+              <p className="mt-2 text-xs font-semibold text-[#0066cc] dark:text-blue-300">{action}</p>
             </div>
-            <span className="rounded-full border border-blue-500/20 bg-blue-500/10 px-2 py-1 text-[9px] font-bold text-[#0066cc] dark:text-blue-300 sm:px-2.5 sm:text-[11px]">
-              Chính thức
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold tracking-tight text-[#1d1d1f] dark:text-white sm:text-4xl">
-            {isLoadingStats ? "..." : summary.totalSystemStudents}
-          </p>
-          <p className="mt-1 text-[10px] font-medium leading-tight text-slate-500 dark:text-slate-400 sm:text-sm">
-            <span>Học sinh hệ thống</span>
-          </p>
-        </div>
-
-        {/* Card 2: Số buổi học Tháng này */}
-        <div className="admin-stat-card group flex min-w-0 flex-col justify-between rounded-[1.25rem] border border-white/80 bg-white/80 p-3 shadow-[0_8px_30px_rgba(0,0,0,0.04)] backdrop-blur-2xl transition-all duration-300 ease-spring hover:-translate-y-1 hover:border-emerald-500/30 hover:shadow-[0_16px_40px_rgba(16,185,129,0.12)] dark:border-white/10 dark:bg-[#18181b]/80 dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] sm:rounded-[2rem] sm:p-6">
-          <div className="mb-2 flex items-center justify-between gap-1 sm:mb-4">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 transition-transform duration-300 group-hover:scale-110 dark:bg-emerald-500/15 dark:text-emerald-400 sm:h-12 sm:w-12 sm:rounded-2xl">
-              <CalendarDays className="h-5 w-5 sm:h-7 sm:w-7" />
-            </div>
-            <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[9px] font-bold text-emerald-700 dark:text-emerald-300 sm:px-2.5 sm:text-[11px]">
-              Tháng {summary.currentMonth}
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold tracking-tight text-[#1d1d1f] dark:text-white sm:text-4xl">
-            {isLoadingStats ? "..." : summary.totalMonthlySessions}
-          </p>
-          <p className="mt-1 text-[10px] font-medium leading-tight text-slate-500 dark:text-slate-400 sm:text-sm">
-            <span>Buổi dạy đã học</span>
-          </p>
-        </div>
-
-        {/* Card 3: Lịch dạy cố định tuần này */}
-        <div className="admin-stat-card group flex min-w-0 flex-col justify-between rounded-[1.25rem] border border-white/80 bg-white/80 p-3 shadow-[0_8px_30px_rgba(0,0,0,0.04)] backdrop-blur-2xl transition-all duration-300 ease-spring hover:-translate-y-1 hover:border-indigo-500/30 hover:shadow-[0_16px_40px_rgba(99,102,241,0.12)] dark:border-white/10 dark:bg-[#18181b]/80 dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] sm:rounded-[2rem] sm:p-6">
-          <div className="mb-2 flex items-center justify-between gap-1 sm:mb-4">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-500/20 bg-indigo-500/10 text-indigo-600 transition-transform duration-300 group-hover:scale-110 dark:bg-indigo-500/15 dark:text-indigo-400 sm:h-12 sm:w-12 sm:rounded-2xl">
-              <Clock className="h-5 w-5 sm:h-7 sm:w-7" />
-            </div>
-            <span className="rounded-full border border-indigo-500/20 bg-indigo-500/10 px-2 py-1 text-[9px] font-bold text-indigo-700 dark:text-indigo-300 sm:px-2.5 sm:text-[11px]">
-              Trong tuần
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold tracking-tight text-[#1d1d1f] dark:text-white sm:text-4xl">
-            {isLoadingStats ? "..." : summary.totalWeeklyShifts}
-          </p>
-          <p className="mt-1 text-[10px] font-medium leading-tight text-slate-500 dark:text-slate-400 sm:text-sm">
-            <span>Ca dạy đăng ký</span>
-          </p>
-        </div>
-
-        {/* Card 4: Tổng bài tập */}
-        <div className="admin-stat-card group flex min-w-0 flex-col justify-between rounded-[1.25rem] border border-white/80 bg-white/80 p-3 shadow-[0_8px_30px_rgba(0,0,0,0.04)] backdrop-blur-2xl transition-all duration-300 ease-spring hover:-translate-y-1 hover:border-amber-500/30 hover:shadow-[0_16px_40px_rgba(245,158,11,0.12)] dark:border-white/10 dark:bg-[#18181b]/80 dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] sm:rounded-[2rem] sm:p-6">
-          <div className="mb-2 flex items-center justify-between gap-1 sm:mb-4">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-600 transition-transform duration-300 group-hover:scale-110 dark:bg-amber-500/15 dark:text-amber-400 sm:h-12 sm:w-12 sm:rounded-2xl">
-              <BookOpen className="h-5 w-5 sm:h-7 sm:w-7" />
-            </div>
-            <span className="rounded-full bg-amber-50 px-2 py-1 text-[9px] font-bold text-amber-700 dark:bg-amber-900/50 dark:text-amber-300 sm:px-2.5 sm:text-[11px]">
-              Đang mở
-            </span>
-          </div>
-          <p className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
-            {isAssignmentsLoading ? "..." : summary.visibleAssignments}
-          </p>
-          <p className="mt-1 text-[10px] font-medium leading-tight text-slate-500 dark:text-slate-400 sm:text-sm">
-            <span>Bài tập khả dụng</span>
-          </p>
-        </div>
-      </div>
+          </Link>
+        ))}
+      </section>
 
       {/* Main Content Grid: 2 Columns */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8">
@@ -500,8 +421,8 @@ export default function AdminDashboardPage() {
         {/* Left Column: Weekly Schedule & Registered Students Roster */}
         <div className="lg:col-span-2 space-y-6">
 
-          {/* Section 1: Visual Weekly Schedule Tabs (from /admin/teaching-schedule) */}
-          <div className="space-y-4">
+          {/* Weekly attendance */}
+          <div id="attendance" className="scroll-mt-4 space-y-4">
             <div className="flex items-center justify-between px-1">
               <div>
                 <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-[-0.01em] flex items-center gap-2">
@@ -581,7 +502,7 @@ export default function AdminDashboardPage() {
                       Ca dạy {DAYS.find((d) => d.value === selectedDay)?.label} - {formatDateShortVi(getTargetDateForDayOfWeek(selectedDay))}
                     </h3>
                     <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-                      Tích vào ô Toán hoặc Lý để ghi nhận 1 buổi dạy vào hệ thống
+                      {futureDate ? "Đang xem lịch sắp tới." : "Chọn môn đã dạy để ghi nhận buổi học."}
                     </p>
                   </div>
                 </div>
@@ -602,23 +523,23 @@ export default function AdminDashboardPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                   {currentDayShifts.map((shift) => {
                     const targetDateStr = formatDateIso(getTargetDateForDayOfWeek(selectedDay));
-                    const matchedSt = scheduleStudents.find(
+                    const matches = scheduleStudents.filter(
                       (s) => s.name.trim().toLowerCase() === shift.studentName.trim().toLowerCase()
                     );
+                    const matchedSt = matches.length === 1 ? matches[0] : undefined;
                     const stId = matchedSt?.id;
+                    const canRecord = !futureDate && !statsError && matches.length < 2;
 
                     const isToanChecked = monthlySessions.some(
                       (s) =>
-                        ((stId && s.student_id === stId) ||
-                          (s.studentName && s.studentName.trim().toLowerCase() === shift.studentName.trim().toLowerCase())) &&
+                        s.student_id === stId &&
                         s.teaching_date === targetDateStr &&
                         (s.subject === "Toan" || s.subject === "Toán")
                     );
 
                     const isLyChecked = monthlySessions.some(
                       (s) =>
-                        ((stId && s.student_id === stId) ||
-                          (s.studentName && s.studentName.trim().toLowerCase() === shift.studentName.trim().toLowerCase())) &&
+                        s.student_id === stId &&
                         s.teaching_date === targetDateStr &&
                         (s.subject === "Ly" || s.subject === "Lý")
                     );
@@ -653,7 +574,10 @@ export default function AdminDashboardPage() {
                         </div>
 
                         {/* Interactive Attendance Checkboxes Row */}
-                        <div className="pt-2.5 border-t border-black/5 dark:border-white/5 flex items-center gap-2">
+                        {matches.length > 1 && (
+                          <Link href="/admin/schedule" className="text-xs font-semibold text-[#0066cc] hover:underline dark:text-blue-300">Trùng tên · Chọn hồ sơ trong Lịch dạy</Link>
+                        )}
+                        <div className="pt-2.5 border-t border-black/5 dark:border-white/5 flex flex-wrap items-center gap-2">
                           <span className="text-[10px] sm:text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider shrink-0 mr-0.5">
                             Điểm danh:
                           </span>
@@ -662,8 +586,9 @@ export default function AdminDashboardPage() {
                           <button
                             type="button"
                             onClick={() => handleToggleSubjectSession(shift.studentName, selectedDay, "Toan")}
-                            disabled={isTogglingToan}
-                            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition-all duration-200 border active:scale-95 ${isToanChecked
+                            disabled={!canRecord || attendanceBusy}
+                            aria-pressed={isToanChecked} aria-busy={isTogglingToan || undefined}
+                            className={`flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-all duration-200 active:scale-95 disabled:opacity-50 ${isToanChecked
                                 ? "bg-[#0066cc] text-white border-[#0066cc] shadow-md shadow-blue-500/25"
                                 : "bg-blue-500/10 dark:bg-blue-500/15 text-[#0066cc] dark:text-blue-300 border-blue-500/20 hover:bg-blue-500/20"
                               }`}
@@ -679,8 +604,9 @@ export default function AdminDashboardPage() {
                           <button
                             type="button"
                             onClick={() => handleToggleSubjectSession(shift.studentName, selectedDay, "Ly")}
-                            disabled={isTogglingLy}
-                            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition-all duration-200 border active:scale-95 ${isLyChecked
+                            disabled={!canRecord || attendanceBusy}
+                            aria-pressed={isLyChecked} aria-busy={isTogglingLy || undefined}
+                            className={`flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-all duration-200 active:scale-95 disabled:opacity-50 ${isLyChecked
                                 ? "bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-500/25"
                                 : "bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/20 hover:bg-indigo-500/20"
                               }`}
@@ -905,10 +831,6 @@ export default function AdminDashboardPage() {
             </div>
           </div>
 
-          {/* Database Storage Metrics Card */}
-          <div>
-            <DatabaseSizeCard />
-          </div>
 
         </div>
 

@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   Fingerprint,
   ShieldAlert,
-  GraduationCap,
   Eye,
   EyeOff,
   ArrowRight,
@@ -14,9 +13,8 @@ import {
 } from "lucide-react";
 import { loginAdmin } from "@/lib/adminAuth";
 import { startAuthentication, browserSupportsWebAuthn } from "@simplewebauthn/browser";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/Button";
-import { Footer } from "@/components/Footer";
+import { AdminFooter, AdminSignInHeader } from "@/features/admin/components/AdminChrome";
 
 export default function AdminLoginPage() {
   const [error, setError] = useState("");
@@ -127,46 +125,13 @@ export default function AdminLoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f5f7] dark:bg-[#0a0a0a] text-slate-900 dark:text-slate-100 flex flex-col justify-between relative overflow-hidden selection:bg-[#0066cc]/20 selection:text-[#0066cc]">
+    <div className="min-h-screen bg-[#f5f5f7] dark:bg-black text-slate-900 dark:text-slate-100 flex flex-col justify-between relative overflow-hidden selection:bg-[#0066cc]/20 selection:text-[#0066cc]">
       {/* Ambient background glow orbs */}
       <div className="pointer-events-none absolute -top-40 -left-40 h-[32rem] w-[32rem] rounded-full bg-gradient-to-br from-blue-400/20 via-indigo-400/10 to-transparent blur-3xl dark:from-blue-600/10 dark:via-indigo-900/10" />
       <div className="pointer-events-none absolute top-1/4 -right-40 h-[36rem] w-[36rem] rounded-full bg-gradient-to-bl from-sky-400/20 via-blue-500/10 to-transparent blur-3xl dark:from-sky-500/10 dark:via-blue-950/20" />
       <div className="pointer-events-none absolute -bottom-40 left-1/3 h-[30rem] w-[30rem] rounded-full bg-gradient-to-tr from-indigo-300/15 via-blue-400/10 to-transparent blur-3xl dark:from-indigo-950/15" />
 
-      {/* Top Header Bar - Synchronized with Main Portal */}
-      <header className="relative z-20 w-full border-b border-black/[0.05] dark:border-white/[0.06] bg-white/60 dark:bg-[#0a0a0a]/60 backdrop-blur-xl">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 md:px-8 h-16 sm:h-20 flex items-center justify-between">
-          <Link href="/admin" className="flex items-center gap-2.5 sm:gap-3 group min-w-0">
-            <div className="relative flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-gradient-to-br from-[#0066cc] to-blue-700 text-white shadow-md shadow-blue-500/25 transition-transform group-hover:scale-105 duration-300">
-              <GraduationCap className="h-5 w-5 sm:h-6 sm:w-6" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <span className="font-bold text-sm sm:text-base md:text-lg tracking-tight text-slate-900 dark:text-white truncate">
-                  Gia sư Đào Bá Anh Quân
-                </span>
-                <span className="inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold text-[#0066cc] dark:text-blue-400 border border-blue-200/60 dark:border-blue-800/60">
-                  Quản trị viên
-                </span>
-              </div>
-              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
-                Hệ thống Quản lý Học tập & Lịch dạy
-              </p>
-            </div>
-          </Link>
-
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-2 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-800/40 px-3.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
-              <span>Hệ thống trực tuyến</span>
-            </div>
-            <ThemeToggle />
-          </div>
-        </div>
-      </header>
+      <AdminSignInHeader />
 
       {/* Main Content Area */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-8 sm:py-16">
@@ -182,9 +147,9 @@ export default function AdminLoginPage() {
                   <Lock className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-2xl font-extrabold text-[#1d1d1f] dark:text-white tracking-tight">
+                  <h1 className="text-2xl font-extrabold text-[#1d1d1f] dark:text-white tracking-tight">
                     Đăng nhập Quản trị
-                  </h2>
+                  </h1>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Bảng điều khiển & Quản lý đào tạo
                   </p>
@@ -282,7 +247,7 @@ export default function AdminLoginPage() {
       </main>
 
       {/* Footer */}
-      <Footer variant="admin" />
+      <AdminFooter />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { memo } from "react";
 import {
   CheckCircle2,
   AlertCircle,
@@ -10,6 +10,8 @@ import {
   Zap,
 } from "lucide-react";
 import { MathText } from "@/components/MathText";
+
+const ReviewMath = memo(MathText);
 
 export interface ReviewQuestion {
   questionId: string;
@@ -237,7 +239,7 @@ export function StudentAnswerReviewList({
             return (
               <div
                 key={q.questionId}
-                className="group relative overflow-hidden rounded-[2rem] bg-white/80 dark:bg-[#1d1d1f]/80 backdrop-blur-xl border border-black/5 dark:border-white/5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300"
+                className="group relative overflow-hidden rounded-[2rem] bg-white dark:bg-[#1d1d1f] border border-black/5 dark:border-white/5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300"
               >
                 <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#0066cc] to-cyan-400" />
                 <div className="absolute inset-0 bg-gradient-to-br from-sky-50/40 via-transparent to-blue-50/40 dark:from-sky-900/10 dark:to-blue-900/10 pointer-events-none" />
@@ -273,14 +275,16 @@ export function StudentAnswerReviewList({
                     <div className="mb-3 rounded-2xl overflow-hidden border border-slate-200/50 shadow-sm">
                       <img
                         src={q.imageUrl}
-                        alt="Question image"
+                        alt="Hình minh họa câu hỏi"
+                        loading="lazy"
+                        decoding="async"
                         className="max-h-48 w-full object-contain bg-slate-50 dark:bg-slate-900/50"
                       />
                     </div>
                   )}
 
                   <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed mb-3 min-w-0 max-w-full break-words [overflow-wrap:anywhere] [word-break:break-word] [&_.katex]:max-w-full [&_.katex-display]:max-w-full [&_.katex-display]:overflow-x-auto">
-                    <MathText text={q.content || ""} />
+                    <ReviewMath text={q.content || ""} />
                   </div>
                 </div>
               </div>
@@ -380,7 +384,7 @@ export function StudentAnswerReviewList({
           return (
             <div
               key={q.questionId}
-              className="group relative overflow-hidden rounded-[1.5rem] sm:rounded-[2rem] bg-white/80 dark:bg-[#1d1d1f]/80 backdrop-blur-xl border border-black/5 dark:border-white/5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] hover:shadow-lg transition-all duration-300"
+              className="group relative overflow-hidden rounded-[1.5rem] sm:rounded-[2rem] bg-white dark:bg-[#1d1d1f] border border-black/5 dark:border-white/5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] hover:shadow-lg transition-all duration-300"
             >
               <div className={`absolute top-0 left-0 right-0 h-1 ${topBarColor}`} />
 
@@ -506,7 +510,9 @@ export function StudentAnswerReviewList({
                   <div className="mb-3 rounded-2xl overflow-hidden border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
                     <img
                       src={q.imageUrl}
-                      alt="Question image"
+                      alt="Hình minh họa câu hỏi"
+                      loading="lazy"
+                      decoding="async"
                       className="max-h-48 w-full object-contain bg-slate-50 dark:bg-slate-900/50"
                     />
                   </div>
@@ -514,7 +520,7 @@ export function StudentAnswerReviewList({
 
                 {/* Question content */}
                 <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed mb-3 min-w-0 max-w-full break-words [overflow-wrap:anywhere] [word-break:break-word] [&_.katex]:max-w-full [&_.katex-display]:max-w-full [&_.katex-display]:overflow-x-auto">
-                  <MathText text={displayContent} />
+                  <ReviewMath text={displayContent} />
                 </div>
 
                 {/* ===== MCQ TYPE ===== */}
@@ -609,7 +615,7 @@ export function StudentAnswerReviewList({
                                       </span>
                                       <div className="flex-1 min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-slate-700 dark:text-slate-300 [&_.katex]:max-w-full [&_.katex-display]:max-w-full [&_.katex-display]:overflow-x-auto">
                                         {content ? (
-                                          <MathText text={content} />
+                                          <ReviewMath text={content} />
                                         ) : (
                                           <span className="italic opacity-60">(Không có nội dung)</span>
                                         )}
@@ -720,7 +726,7 @@ export function StudentAnswerReviewList({
                       return (
                         <div
                           key={sq.id || i}
-                          className="p-3.5 sm:p-4 rounded-2xl bg-white/80 dark:bg-slate-800/50 backdrop-blur-sm border border-slate-200/50 dark:border-slate-700/50 shadow-sm hover:shadow-md transition-all"
+                          className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200/50 dark:border-slate-700/50 shadow-sm hover:shadow-md transition-all"
                         >
                           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                             <div className="space-y-2 flex-1 min-w-0">
@@ -729,7 +735,7 @@ export function StudentAnswerReviewList({
                                   {String.fromCharCode(97 + i)}
                                 </span>
                                 <span className="break-words pt-0.5">
-                                  <MathText text={toMathRenderableText(sq.content || "")} />
+                                  <ReviewMath text={toMathRenderableText(sq.content || "")} />
                                 </span>
                               </div>
 
@@ -937,7 +943,7 @@ export function StudentAnswerReviewList({
                             : "text-slate-400 font-normal"
                         }`}>
                           {hasAnswer ? (
-                            <MathText text={toMathRenderableText(q.studentAnswer || "")} />
+                            <ReviewMath text={toMathRenderableText(q.studentAnswer || "")} />
                           ) : (
                             <em className="text-slate-400 font-normal">Chưa trả lời</em>
                           )}
@@ -950,7 +956,7 @@ export function StudentAnswerReviewList({
                         </span>
                         <span className="text-xs font-bold text-emerald-900 dark:text-emerald-100 break-words text-right">
                           {q.correctAnswer || q.answerKey ? (
-                            <MathText text={toMathRenderableText(q.correctAnswer || q.answerKey || "")} />
+                            <ReviewMath text={toMathRenderableText(q.correctAnswer || q.answerKey || "")} />
                           ) : (
                             <em className="text-slate-400 font-normal">Chưa có</em>
                           )}
@@ -998,7 +1004,7 @@ export function StudentAnswerReviewList({
                         Câu trả lời của học sinh
                       </p>
                       <p className="text-sm text-indigo-900 dark:text-indigo-200 leading-relaxed bg-white/50 dark:bg-slate-900/30 p-3 rounded-xl border border-indigo-100/50 dark:border-indigo-800/20">
-                        <MathText text={toMathRenderableText(q.studentAnswer || "")} />
+                        <ReviewMath text={toMathRenderableText(q.studentAnswer || "")} />
                       </p>
                     </div>
 
@@ -1068,7 +1074,7 @@ export function StudentAnswerReviewList({
           );
         })
       ) : (
-        <div className="relative overflow-hidden rounded-[2rem] bg-white/80 dark:bg-[#1d1d1f]/80 backdrop-blur-xl border border-black/5 dark:border-white/5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] p-10">
+        <div className="relative overflow-hidden rounded-[2rem] bg-white dark:bg-[#1d1d1f] border border-black/5 dark:border-white/5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] p-10">
           <div className="text-center">
             <AlertCircle className="h-10 w-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
             <p className="font-medium text-sm text-slate-500 dark:text-slate-400">

@@ -21,7 +21,7 @@ export function getActualQuestions(questions: Question[]): Question[] {
 /**
  * Count only actual questions (excludes sections/notes)
  */
-export function countActualQuestions(questions: Question[]): number {
+export function countActualQuestions(questions: readonly { type: string }[]): number {
   return questions.filter(q => q.type !== 'section').length;
 }
 

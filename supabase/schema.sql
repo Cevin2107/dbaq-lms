@@ -596,3 +596,157 @@ begin
 end;
 $$;
 
+CREATE OR REPLACE FUNCTION public.enforce_schedule_registration_limit()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  allowed_shifts integer;
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.student_id = OLD.student_id THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT COALESCE(max_shifts, 3) INTO allowed_shifts
+  FROM public.student_profiles
+  WHERE id = NEW.student_id
+  FOR UPDATE;
+
+  IF (SELECT count(*) FROM public.schedule_registrations WHERE student_id = NEW.student_id) >= allowed_shifts THEN
+    RAISE EXCEPTION 'Student shift limit reached' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS enforce_schedule_registration_limit ON public.schedule_registrations;
+CREATE TRIGGER enforce_schedule_registration_limit
+BEFORE INSERT OR UPDATE OF student_id ON public.schedule_registrations
+FOR EACH ROW EXECUTE FUNCTION public.enforce_schedule_registration_limit();
+
+CREATE OR REPLACE FUNCTION public.close_empty_schedule_slot(slot_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  -- Block foreign-key checks on this slot until the occupancy check and deletion finish.
+  PERFORM 1 FROM public.available_schedules WHERE id = slot_id FOR UPDATE;
+  IF EXISTS (SELECT 1 FROM public.schedule_registrations WHERE available_schedule_id = slot_id) THEN
+    RETURN false;
+  END IF;
+  DELETE FROM public.available_schedules WHERE id = slot_id;
+  RETURN true;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.close_empty_schedule_slot(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.close_empty_schedule_slot(uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.save_assignment_recipients(
+  target_assignment uuid,
+  recipient_ids uuid[],
+  expected_recipient_ids uuid[] DEFAULT NULL
+)
+RETURNS text
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  current_ids uuid[];
+  target_ids uuid[];
+  expected_ids uuid[];
+BEGIN
+  PERFORM 1 FROM public.assignments WHERE id = target_assignment FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN 'missing';
+  END IF;
+
+  SELECT ARRAY(SELECT DISTINCT id FROM unnest(recipient_ids) AS ids(id) ORDER BY id) INTO target_ids;
+  SELECT ARRAY(
+    SELECT student_id FROM public.assignment_assignments
+    WHERE assignment_id = target_assignment AND student_id IS NOT NULL
+    ORDER BY student_id
+  ) INTO current_ids;
+
+  IF current_ids = target_ids THEN
+    RETURN 'saved';
+  END IF;
+
+  IF expected_recipient_ids IS NOT NULL THEN
+    SELECT ARRAY(SELECT DISTINCT id FROM unnest(expected_recipient_ids) AS ids(id) ORDER BY id) INTO expected_ids;
+    IF current_ids <> expected_ids THEN
+      RETURN 'conflict';
+    END IF;
+  END IF;
+
+  DELETE FROM public.assignment_assignments
+    WHERE assignment_id = target_assignment
+    AND (student_id IS NULL OR NOT (student_id = ANY(target_ids)));
+
+  INSERT INTO public.assignment_assignments (assignment_id, student_id)
+    SELECT target_assignment, id FROM unnest(target_ids) AS ids(id)
+    ON CONFLICT (assignment_id, student_id) DO NOTHING;
+
+  RETURN 'saved';
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.save_assignment_recipients(uuid, uuid[], uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.save_assignment_recipients(uuid, uuid[], uuid[]) TO service_role;
+
+ALTER TABLE public.schedule_registrations ADD COLUMN IF NOT EXISTS google_calendar_event_id text;
+
+CREATE OR REPLACE FUNCTION public.save_student_weekly_schedule(
+  target_student uuid,
+  target_slots uuid[],
+  expected_slots uuid[],
+  new_events jsonb
+)
+RETURNS text[]
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  allowed integer;
+  current_slots uuid[];
+  removed_events text[];
+BEGIN
+  SELECT COALESCE(max_shifts, 3) INTO allowed FROM public.student_profiles WHERE id = target_student FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Student profile does not exist' USING ERRCODE = '23503';
+  END IF;
+
+  SELECT ARRAY(
+    SELECT available_schedule_id FROM public.schedule_registrations
+    WHERE student_id = target_student ORDER BY available_schedule_id FOR UPDATE
+  ) INTO current_slots;
+
+  IF current_slots <> expected_slots THEN
+    RAISE EXCEPTION 'Schedule changed' USING ERRCODE = '40001';
+  END IF;
+
+  IF cardinality(target_slots) > allowed THEN
+    RAISE EXCEPTION 'Student shift limit reached' USING ERRCODE = '23514';
+  END IF;
+
+  WITH removed AS (
+    DELETE FROM public.schedule_registrations
+    WHERE student_id = target_student AND NOT (available_schedule_id = ANY(target_slots))
+    RETURNING google_calendar_event_id
+  )
+  SELECT ARRAY(SELECT google_calendar_event_id FROM removed WHERE google_calendar_event_id IS NOT NULL) INTO removed_events;
+
+  INSERT INTO public.schedule_registrations (student_id, available_schedule_id, google_calendar_event_id)
+  SELECT target_student, slot, new_events ->> slot::text
+  FROM unnest(target_slots) AS slots(slot)
+  WHERE NOT (slot = ANY(current_slots))
+  ORDER BY slot;
+
+  RETURN removed_events;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.save_student_weekly_schedule(uuid, uuid[], uuid[], jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.save_student_weekly_schedule(uuid, uuid[], uuid[], jsonb) TO service_role;

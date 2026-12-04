@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { Search } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { useToast } from "@/components/ui/Toast";
-import { CheckSquare, Square, Users, Save } from "lucide-react";
-import clsx from "clsx";
 
 interface Student {
   id: string;
@@ -12,179 +11,172 @@ interface Student {
   isAssigned: boolean;
 }
 
-export function AssignTab({ assignmentId }: { assignmentId: string }) {
+export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
+  assignmentId: string;
+  hidden: boolean;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
+  const endpoint = `/api/admin/assignments/${assignmentId}/assign`;
   const [students, setStudents] = useState<Student[]>([]);
+  const [saved, setSaved] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [search, setSearch] = useState("");
+  const [assignedOnly, setAssignedOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const { addToast } = useToast();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setLoadFailed(false);
+    setNotice(null);
+    try {
+      const response = await fetch(endpoint, { signal });
+      if (!response.ok) throw new Error("Failed to load assignment recipients");
+      const payload: { students: Student[]; assignedIds: string[] } = await response.json();
+      setStudents(payload.students);
+      setSaved(payload.assignedIds);
+      setSelected(payload.assignedIds);
+    } catch (error) {
+      if (!signal?.aborted) {
+        console.error(error);
+        setLoadFailed(true);
+      }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, [endpoint]);
 
   useEffect(() => {
-    const fetchStudents = async () => {
-      try {
-        const res = await fetch(`/api/admin/assignments/${assignmentId}/assign`);
-        if (res.ok) {
-          const data = await res.json();
-          setStudents(data.students);
-        }
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchStudents();
-  }, [assignmentId]);
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
 
-  const toggleStudent = (id: string) => {
-    setStudents(prev => prev.map(s => s.id === id ? { ...s, isAssigned: !s.isAssigned } : s));
-  };
+  const chosen = new Set(selected);
+  const previouslyAssigned = new Set(saved);
+  const additions = selected.filter((id) => !previouslyAssigned.has(id)).length;
+  const removals = saved.filter((id) => !chosen.has(id)).length;
+  const dirty = saved.length !== selected.length || saved.some((id) => !chosen.has(id));
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, onDirtyChange]);
 
-  const toggleAll = () => {
-    const allAssigned = students.every(s => s.isAssigned);
-    setStudents(prev => prev.map(s => ({ ...s, isAssigned: !allAssigned })));
-  };
+  const visible = students.filter((student) =>
+    student.full_name.toLocaleLowerCase("vi").includes(search.trim().toLocaleLowerCase("vi")) &&
+    (!assignedOnly || chosen.has(student.id)));
+  const allVisible = visible.length > 0 && visible.every((student) => chosen.has(student.id));
 
-  const handleSave = async () => {
+  function toggleVisible() {
+    const next = new Set(selected);
+    for (const student of visible) {
+      if (allVisible) next.delete(student.id);
+      else next.add(student.id);
+    }
+    setSelected([...next]);
+  }
+
+  async function save() {
+    if (!dirty || saving || loading || loadFailed) return;
+    if (!selected.length && !window.confirm("Gỡ bài tập khỏi toàn bộ học sinh đã được giao?")) return;
     setSaving(true);
+    setNotice(null);
     try {
-      const assignedIds = students.filter(s => s.isAssigned).map(s => s.id);
-      const res = await fetch(`/api/admin/assignments/${assignmentId}/assign`, {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ assignedIds }),
+        body: JSON.stringify({ assignedIds: selected, expectedIds: saved }),
       });
-      if (res.ok) {
-        addToast({
-          title: "Thành công",
-          description: "Đã cập nhật danh sách giao bài",
-          variant: "success",
-        });
-      } else {
-        throw new Error("Lỗi lưu");
+      const data = await response.json();
+      if (!response.ok) {
+        setNotice({ text: data.error || "Không thể lưu danh sách giao bài.", error: true });
+        return;
       }
-    } catch (err) {
-      addToast({
-        title: "Lỗi",
-        description: "Không thể lưu phân công",
-        variant: "error",
-      });
+      setSaved(selected);
+      setNotice({ text: "Đã lưu danh sách giao bài." });
+    } catch (error) {
+      console.error(error);
+      setNotice({ text: "Mất kết nối khi lưu. Thử lại hoặc tải lại danh sách để kiểm tra.", error: true });
     } finally {
       setSaving(false);
     }
-  };
-
-  const assignedCount = students.filter(s => s.isAssigned).length;
-  const allAssigned = students.length > 0 && assignedCount === students.length;
-
-  if (loading) {
-    return (
-      <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 p-12 text-center text-xs font-semibold text-slate-400">
-        <div className="animate-spin w-5 h-5 border-2 border-[#0066cc] border-t-transparent rounded-full mx-auto mb-3" />
-        Đang tải danh sách học sinh...
-      </div>
-    );
   }
 
   return (
-    <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 p-6 sm:p-8 shadow-[0_4px_24px_rgba(0,0,0,0.04)] space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-white/5">
+    <section className="rounded-[2rem] border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1d1d1f]" aria-label="Giao bài">
+      <div className="border-b border-slate-200 px-4 py-4 dark:border-white/10 sm:px-6">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <div className="p-2.5 rounded-2xl bg-blue-500/10 text-[#0066cc] dark:text-blue-400">
-              <Users className="w-5 h-5" />
-            </div>
-            <span>Giao bài cho Học sinh</span>
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Chỉ những học sinh được tích chọn mới nhìn thấy và làm bài tập này.
-          </p>
+          <h2 className="text-lg font-semibold">Danh sách nhận bài</h2>
+          {hidden && <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">Bài đang ẩn. Bật hiển thị sau khi đã chọn và lưu danh sách nhận bài.</p>}
         </div>
-        <Button 
-          onClick={handleSave} 
-          disabled={saving} 
-          className="rounded-full bg-gradient-to-r from-[#0066cc] to-sky-600 hover:from-blue-700 hover:to-sky-700 text-white shadow-lg shadow-blue-500/25 px-6 py-2.5 text-xs font-bold transition-all active:scale-[0.98]"
-        >
-          <Save className="w-4 h-4 mr-1.5" />
-          {saving ? "Đang lưu..." : "Lưu phân công"}
-        </Button>
       </div>
-
-      <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10">
-        <button
-          type="button"
-          onClick={toggleAll}
-          className="flex items-center gap-2.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-[#0066cc] dark:hover:text-blue-400 transition"
-        >
-          {allAssigned ? (
-            <CheckSquare className="w-4.5 h-4.5 text-[#0066cc] dark:text-blue-400" />
-          ) : (
-            <Square className="w-4.5 h-4.5 text-slate-400" />
-          )}
-          <span>Chọn tất cả học sinh</span>
-        </button>
-        <span className="text-xs font-bold px-3 py-1 rounded-full bg-blue-500/10 text-[#0066cc] dark:text-blue-400 border border-blue-500/20">
-          Đã chọn {assignedCount} / {students.length}
-        </span>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-        {students.map(student => {
-          const initials = student.full_name
-            ? student.full_name.split(" ").slice(-2).map((n) => n[0]).join("").toUpperCase()
-            : "HS";
-
-          return (
-            <div
-              key={student.id}
-              onClick={() => toggleStudent(student.id)}
-              className={clsx(
-                "group flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all duration-200 select-none",
-                student.isAssigned
-                  ? "border-[#0066cc]/40 bg-blue-50/60 dark:bg-blue-950/20 shadow-xs"
-                  : "border-slate-200/80 dark:border-white/10 bg-slate-50/50 hover:bg-slate-100/70 dark:bg-white/[0.02] dark:hover:bg-white/[0.05]"
-              )}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className={clsx(
-                    "w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 transition-colors",
-                    student.isAssigned
-                      ? "bg-gradient-to-tr from-[#0066cc] to-sky-400 text-white shadow-xs"
-                      : "bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-300"
-                  )}
-                >
-                  {initials}
-                </div>
-                <div className="min-w-0">
-                  <p
-                    className={clsx(
-                      "font-bold truncate text-xs transition-colors",
-                      student.isAssigned ? "text-slate-900 dark:text-white" : "text-slate-700 dark:text-slate-300"
-                    )}
-                  >
-                    {student.full_name}
-                  </p>
-                  <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
-                    {student.isAssigned ? "Được làm bài" : "Chưa giao"}
-                  </p>
-                </div>
-              </div>
-
-              {student.isAssigned ? (
-                <CheckSquare className="w-4.5 h-4.5 text-[#0066cc] dark:text-blue-400 shrink-0 ml-2" />
-              ) : (
-                <Square className="w-4.5 h-4.5 text-slate-300 dark:text-white/20 group-hover:text-slate-400 shrink-0 ml-2" />
-              )}
+      <div className="space-y-3 p-4 sm:px-6">
+      {loading ? <p role="status" className="text-sm">Đang tải học sinh…</p> : loadFailed ? (
+        <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">Không tải được danh sách học sinh. Hãy bấm Tải lại.</p>
+      ) : (
+        <>
+          <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <label className="relative min-w-0">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" aria-hidden />
+              <input type="search" aria-label="Tìm học sinh để giao bài" placeholder="Tìm theo tên học sinh" value={search} onChange={(event) => setSearch(event.target.value)}
+                className="min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-transparent pl-9 pr-3 text-sm dark:border-white/10" />
+            </label>
+            <div role="group" aria-label="Lọc danh sách nhận bài" className="grid grid-cols-2 rounded-full bg-slate-100 p-1 dark:bg-white/10">
+              {([[false, "Tất cả"], [true, "Đã chọn"]] as const).map(([value, label]) => (
+                <button key={label} type="button" aria-pressed={assignedOnly === value} onClick={() => setAssignedOnly(value)}
+                  className={`min-h-9 rounded-full px-3 text-sm font-medium ${assignedOnly === value ? "bg-white text-[#0066cc] shadow-sm dark:bg-[#29292c] dark:text-blue-300" : "text-slate-600 dark:text-slate-300"}`}>{label}</button>
+              ))}
             </div>
-          );
-        })}
-      </div>
-      
-      {students.length === 0 && (
-        <div className="text-center py-12 border border-dashed border-slate-200 dark:border-white/10 rounded-2xl">
-          <p className="text-xs text-slate-400 italic">Chưa có học sinh nào trong cơ sở dữ liệu hệ thống.</p>
-        </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button variant="outline" size="sm" disabled={saving || !visible.length} onClick={toggleVisible}>
+              {allVisible ? "Bỏ chọn kết quả đang xem" : "Chọn kết quả đang xem"}
+            </Button>
+            <span className="text-xs text-slate-600 dark:text-slate-400">{visible.length} kết quả</span>
+          </div>
+          {visible.length ? (
+            <ul className="max-h-[45vh] divide-y divide-slate-200 overflow-y-auto rounded-2xl border border-slate-200 dark:divide-white/10 dark:border-white/10">
+              {visible.map((student) => (
+                <li key={student.id}>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-blue-50 dark:hover:bg-white/5">
+                    <input type="checkbox" className="size-4 accent-[#0066cc]" checked={chosen.has(student.id)} disabled={saving}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setSelected((current) => checked ? [...current, student.id] : current.filter((id) => id !== student.id));
+                      }} />
+                    <span className="min-w-0 flex-1 break-words">{student.full_name}</span>
+                    {previouslyAssigned.has(student.id) && <span className="text-xs text-slate-500 dark:text-slate-400">Đã giao</span>}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-slate-600 dark:text-slate-400">{students.length ? "Không có học sinh phù hợp." : "Chưa có học sinh trong hệ thống."}</p>}
+        </>
       )}
-    </div>
+      </div>
+      <div className="space-y-2 rounded-b-[2rem] border-t border-slate-200 bg-slate-50/80 px-4 py-3 dark:border-white/10 dark:bg-white/[0.04] sm:px-6">
+        {notice && <p role={notice.error ? "alert" : "status"} className={notice.error ? "text-sm text-rose-700 dark:text-rose-300" : "text-sm text-emerald-700 dark:text-emerald-300"}>{notice.text}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div aria-live="polite" className="text-sm text-slate-600 dark:text-slate-400">
+            <span className="font-semibold text-slate-900 dark:text-white">{selected.length} học sinh đã chọn</span>
+            {dirty && <span className="block text-xs">{additions} thêm · {removals} gỡ · Chưa lưu</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="ghost" disabled={saving || loading} onClick={() => {
+              if (!dirty || window.confirm("Bỏ thay đổi và tải lại danh sách đã giao?")) void load();
+            }}>Tải lại</Button>
+            {hidden && !dirty && saved.length > 0 && !loading && !loadFailed ? (
+              <Link href="?tab=overview" className="inline-flex min-h-10 items-center rounded-full bg-[#0066cc] px-4 text-sm font-semibold text-white hover:bg-[#005bb5]">
+                Đến cài đặt hiển thị
+              </Link>
+            ) : (
+              <Button variant="brand" loading={saving} disabled={!dirty || loading || loadFailed} onClick={save}>Lưu giao bài</Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }

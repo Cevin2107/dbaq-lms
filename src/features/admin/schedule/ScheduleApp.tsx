@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Calendar } from "@/features/admin/schedule/components/Calendar";
 import { Statistics } from "@/features/admin/schedule/components/Statistics";
@@ -12,7 +13,7 @@ import { getSessionsByMonth, addSession, deleteSessionsByDate } from "@/features
 import { getStudents, addStudent, updateStudent, deleteStudent } from "@/features/admin/schedule/lib/studentService";
 import { exportToImage } from "@/features/admin/schedule/utils/exportUtils";
 import { formatDate, getMonthName } from "@/features/admin/schedule/utils/dateUtils";
-import { Download, CalendarDays, Plus, Settings } from "lucide-react";
+import { Download, Plus, Settings } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import type { TeachingSession, Subject, Student } from "@/features/admin/schedule/lib/database.types";
@@ -255,65 +256,16 @@ export function ScheduleApp() {
     : [];
 
   return (
-    <div className="container-custom admin-page min-w-0 space-y-5 py-5 pb-20 animate-fade-in sm:space-y-6 sm:py-7 md:space-y-8 md:py-8 lg:pb-8">
-      {/* Unified Hero Header Tile */}
-      <div className="relative overflow-hidden rounded-[1.75rem] border border-white/80 bg-white/80 p-5 shadow-[0_8px_30px_rgba(0,0,0,0.04)] backdrop-blur-2xl dark:border-white/10 dark:bg-[#18181b]/80 dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] sm:rounded-[2rem] sm:p-8 md:p-10">
-        <div className="absolute top-0 right-0 -mt-16 -mr-16 w-72 h-72 bg-gradient-to-br from-blue-400/15 to-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-2.5">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-blue-500/10 text-[#0066cc] dark:text-blue-300 text-xs font-bold border border-blue-500/20">
-              <CalendarDays className="w-3.5 h-3.5" />
-              <span>{selectedTab === "overview" ? "Tổng quan Hệ thống" : `Bảng điểm danh - ${currentStudent?.name || "Học sinh"}`}</span>
-            </div>
-
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#1d1d1f] dark:text-white tracking-tight">
-              {selectedTab === "overview"
-                ? "Quản lý Lịch dạy & Học phí"
-                : `Lịch dạy - ${currentStudent?.name || "Học sinh"}`}
-            </h1>
-
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-xl leading-relaxed">
-              {selectedTab === "overview"
-                ? "Theo dõi tổng số buổi dạy thực tế, doanh thu và biểu đồ phân bổ lịch học chi tiết trong năm."
-                : `Điểm danh trong tháng ${month}/${year} của học sinh ${currentStudent?.name || ""}.`}
-            </p>
-          </div>
-
-          <div className="flex w-full shrink-0 flex-wrap items-center gap-2.5 sm:w-auto sm:gap-3">
-            {selectedTab === "student" && (
-              <Button
-                variant="brand"
-                size="sm"
-                onClick={handleExport}
-                className="rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white shadow-lg shadow-emerald-500/25 px-5 py-2.5 text-xs font-semibold hover:-translate-y-0.5 transition-all duration-300 ease-spring"
-              >
-                <Download className="w-4 h-4 mr-1.5" />
-                <span>Xuất phiếu học phí</span>
-              </Button>
-            )}
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowStudentSettingsModal(true)}
-              className="rounded-full bg-white/80 dark:bg-white/5 backdrop-blur-md border-black/[0.06] dark:border-white/10 hover:bg-black/[0.04] dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 px-4 py-2.5 text-xs font-semibold shadow-sm hover:-translate-y-0.5 active:scale-95 transition-all duration-300 ease-spring"
-            >
-              <Settings className="h-4 w-4 mr-1.5 text-slate-500" />
-              <span>Cấu hình học sinh</span>
-            </Button>
-
-            <Button
-              variant="brand"
-              size="sm"
-              onClick={() => setShowAddStudentModal(true)}
-              className="rounded-full bg-[#0066cc] hover:bg-[#005bb5] active:scale-95 text-white shadow-lg shadow-blue-500/25 hover:shadow-xl px-5 py-2.5 text-xs font-semibold hover:-translate-y-0.5 transition-all duration-300 ease-spring"
-            >
-              <Plus className="h-4 w-4 mr-1.5" />
-              <span>Thêm học sinh</span>
-            </Button>
-          </div>
-        </div>
-      </div>
+    <div className={adminPageStyle}>
+      <AdminPageHeader title={selectedTab === "overview" ? "Lịch dạy và học phí" : currentStudent?.name ?? "Lịch dạy"}
+        description={selectedTab === "overview" ? "Theo dõi buổi dạy thực tế và học phí." : `Điểm danh tháng ${month}/${year}.`}
+        actions={<>
+          <Button variant="outline" onClick={() => setShowStudentSettingsModal(true)}><Settings className="size-4" /> Cấu hình học sinh</Button>
+          {selectedTab === "student" && currentStudent && (
+            <Button variant="brand" disabled={sessionsQueryKey !== activeSessionsQueryKey} onClick={handleExport}><Download className="size-4" /> Xuất phiếu học phí</Button>
+          )}
+          <Button variant={selectedTab === "overview" ? "brand" : "outline"} onClick={() => setShowAddStudentModal(true)}><Plus className="size-4" /> Thêm học sinh</Button>
+        </>} />
 
       {/* Student Selector Tabs */}
       <StudentTabs
@@ -325,7 +277,6 @@ export function ScheduleApp() {
           setSelectedStudentId(id);
           setSelectedTab("student");
         }}
-        onAddStudent={() => setShowAddStudentModal(true)}
       />
 
       {/* Content Section */}

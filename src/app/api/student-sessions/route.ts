@@ -88,14 +88,21 @@ export async function POST(req: Request) {
     const finalIsGuest = matchedOfficialName ? false : Boolean(isGuest);
 
     // Lấy thông tin assignment để tính deadline
-    const { data: assignment } = await supabase
+    const { data: assignment, error: assignmentError } = await supabase
       .from("assignments")
-      .select("duration_minutes, due_at")
+      .select("duration_minutes, due_at, is_hidden")
       .eq("id", assignmentId)
-      .single();
+      .maybeSingle();
+    if (assignmentError) throw assignmentError;
+    if (!assignment || assignment.is_hidden) {
+      return NextResponse.json({ error: "Bài tập hiện không khả dụng." }, { status: 404 });
+    }
 
     // Tính deadline_at dựa trên thời gian bắt đầu + duration
     const startedAt = new Date();
+    if (assignment.due_at && Date.parse(assignment.due_at) <= startedAt.getTime()) {
+      return NextResponse.json({ error: "Bài tập đã hết hạn làm." }, { status: 409 });
+    }
     let deadlineAt = null;
     
     if (assignment?.duration_minutes) {

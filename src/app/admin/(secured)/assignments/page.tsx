@@ -1,51 +1,68 @@
 "use client";
 
+import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import Link from "next/link";
 import { useAdminAssignments } from "@/features/admin/hooks/useAdminAssignments";
 import { Button } from "@/components/ui/Button";
-import { Badge } from "@/components/ui/Badge";
-import { CardSkeleton } from "@/components/ui/Skeleton";
-import { Tooltip } from "@/components/ui/Tooltip";
+import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/Toast";
 import { MathText } from "@/components/MathText";
-import { LayoutList, Plus, Search, Filter, Edit, Eye, EyeOff, Clock, Award, Copy, Sparkles, BookOpen, Zap } from "lucide-react";
+import { LayoutList, Plus, Search, Copy, Zap, FileText } from "lucide-react";
 import { useState } from "react";
 import { CreateQuizModal } from "@/features/admin/components/CreateQuizModal";
 import { CreateAssignmentModal } from "@/features/admin/components/CreateAssignmentModal";
 
+const field = "min-h-11 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 dark:border-white/10 dark:bg-[#1d1d1f] dark:text-white";
+const rowAction = "inline-flex min-h-10 items-center rounded-full px-2.5 text-sm font-semibold text-[#0066cc] hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950";
+
 export default function AssignmentsPage() {
-  const { data: assignments = [], isLoading } = useAdminAssignments();
+  const { data: assignments = [], isLoading, isError, refetch } = useAdminAssignments();
   const { addToast } = useToast();
   const [searchTerm, setSearchTerm] = useState("");
   const [filter, setFilter] = useState("all");
-  const [sortBy, setSortBy] = useState<"title" | "date" | "score">("date");
+  const [kind, setKind] = useState("all");
+  const [sortBy, setSortBy] = useState("date");
   const [showCreateQuizModal, setShowCreateQuizModal] = useState(false);
   const [showCreateAssignmentModal, setShowCreateAssignmentModal] = useState(false);
 
-  const handleCopyLink = (assignmentId: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const url = `${window.location.origin}/assignments/${assignmentId}/start`;
-    navigator.clipboard.writeText(url).then(() => {
+  const handleCopyLink = async (assignmentId: string) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/assignments/${assignmentId}/start`);
       addToast({
         title: "Đã sao chép!",
         description: "Link bài tập đã được sao chép vào clipboard",
         variant: "success",
         duration: 3000,
       });
-    }).catch(() => {
+    } catch {
       addToast({
         title: "Lỗi",
         description: "Không thể sao chép link",
         variant: "error",
         duration: 3000,
       });
-    });
+    }
   };
 
+  const hiddenCount = assignments.filter((assignment) => assignment.is_hidden).length;
+  const statuses = [
+    { value: "all", label: "Tất cả", count: assignments.length },
+    { value: "visible", label: "Đang hiển thị", count: assignments.length - hiddenCount },
+    { value: "hidden", label: "Đã ẩn", count: hiddenCount },
+  ];
+  const hasFilters = Boolean(searchTerm || filter !== "all" || kind !== "all" || sortBy !== "date");
+  const resetFilters = () => {
+    setSearchTerm("");
+    setFilter("all");
+    setKind("all");
+    setSortBy("date");
+  };
+
+  const search = searchTerm.trim().toLocaleLowerCase("vi");
   const filtered = assignments.filter((a) => {
-    const matchesSearch = a.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          (a.subject && a.subject.toLowerCase().includes(searchTerm.toLowerCase()));
+    if (kind !== "all" && (a.type === "QUIZ") !== (kind === "quiz")) return false;
+    const matchesSearch = a.title.toLocaleLowerCase("vi").includes(search) ||
+                          a.subject?.toLocaleLowerCase("vi").includes(search);
     if (!matchesSearch) return false;
     
     if (filter === "hidden") return a.is_hidden;
@@ -54,8 +71,8 @@ export default function AssignmentsPage() {
   });
 
   // Sort assignments
-  const sorted = [...filtered].sort((a: any, b: any) => {
-    if (sortBy === "title") return a.title.localeCompare(b.title);
+  const sorted = [...filtered].sort((a, b) => {
+    if (sortBy === "title") return a.title.localeCompare(b.title, "vi");
     if (sortBy === "date") {
       const dateA = a.created_at ? new Date(a.created_at).getTime() : (a.due_at ? new Date(a.due_at).getTime() : 0);
       const dateB = b.created_at ? new Date(b.created_at).getTime() : (b.due_at ? new Date(b.due_at).getTime() : 0);
@@ -65,261 +82,111 @@ export default function AssignmentsPage() {
     return 0;
   });
 
+
   return (
-    <>
-      <div className="container-custom admin-page min-w-0 space-y-5 py-5 pb-20 animate-fade-in sm:space-y-6 sm:py-7 md:space-y-8 md:py-8 lg:pb-8">
-      {/* Header with Liquid Glass Card */}
-      <div className="relative overflow-hidden rounded-[1.75rem] border border-white/80 bg-white/80 p-5 shadow-[0_8px_30px_rgba(0,0,0,0.04)] backdrop-blur-2xl dark:border-white/10 dark:bg-[#18181b]/80 dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] sm:rounded-[2rem] sm:p-8 md:p-10">
-        <div className="absolute top-0 right-0 -mt-16 -mr-16 w-72 h-72 bg-gradient-to-br from-blue-400/15 to-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-blue-500/10 text-[#0066cc] dark:text-blue-300 text-xs font-bold border border-blue-500/20">
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Quản lý Kho Bài tập & Đề thi LMS</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#1d1d1f] dark:text-white tracking-tight">
-              Quản lý Bài tập
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-xl leading-relaxed">
-              Tìm kiếm, lọc và phân loại tất cả đề thi, bài tập và ngân hàng câu hỏi trong hệ thống.
-            </p>
-          </div>
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-            <button
-              id="create-quiz-btn"
-              onClick={() => setShowCreateQuizModal(true)}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 px-3 py-2.5 text-xs font-bold text-white shadow-lg shadow-purple-500/25 transition-all duration-300 hover:-translate-y-0.5 hover:from-purple-700 hover:to-indigo-700 hover:shadow-xl active:scale-95 sm:w-auto sm:px-5"
-            >
-              <Zap className="h-4 w-4" />
-              <span className="hidden sm:inline">Tạo Quiz</span>
-              <span className="sm:hidden">Quiz</span>
-            </button>
-            <Button
-              variant="brand"
-              size="sm"
-              onClick={() => setShowCreateAssignmentModal(true)}
-              className="min-h-11 w-full rounded-full bg-[#0066cc] px-3 py-2.5 text-xs font-semibold shadow-lg shadow-blue-500/25 transition-all duration-300 ease-spring hover:-translate-y-0.5 hover:bg-[#005bb5] hover:shadow-xl active:scale-95 sm:w-auto sm:px-6"
-            >
-              <Plus className="h-4 w-4 mr-1.5" />
-              <span className="hidden sm:inline">Tạo bài tập mới</span>
-              <span className="sm:hidden">Tạo mới</span>
-            </Button>
-          </div>
-        </div>
-      </div>
+    <div className={adminPageStyle}>
+      <AdminPageHeader title="Bài tập" description="Soạn đề, giao bài và theo dõi bài nộp."
+        actions={<>
+          <Button id="create-quiz-btn" variant="outline" onClick={() => setShowCreateQuizModal(true)}><Zap className="size-4" /> Tạo Quiz</Button>
+          <Button variant="brand" onClick={() => setShowCreateAssignmentModal(true)}><Plus className="size-4" /> Tạo bài tập</Button>
+        </>} />
 
-      {/* Search & Filter Bar - Liquid Glass Card */}
-      <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-4 sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          {/* Search Input */}
-          <div className="relative flex-1">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Tìm kiếm theo tên bài tập hoặc môn học..."
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 bg-slate-50/80 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 rounded-full text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:bg-white dark:focus:bg-[#18181b] focus:ring-4 focus:ring-blue-500/15 focus:border-[#0066cc] dark:focus:border-blue-500 transition-all outline-none"
-              aria-label="Tìm kiếm bài tập"
-            />
-            {searchTerm && (
-              <button
-                onClick={() => setSearchTerm("")}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition"
-                aria-label="Xóa tìm kiếm"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
+      <section aria-label="Kho bài tập" className="rounded-[2rem] border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1d1d1f]">
+        <div className="space-y-3 rounded-t-[2rem] border-b border-slate-200 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-white/[0.03] sm:p-4">
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Lọc trạng thái">
+            {statuses.map(({ value, label, count }) => (
+              <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}
+                className={cn("inline-flex min-h-10 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold sm:px-3 sm:text-sm",
+                  filter === value ? "bg-[#0066cc] text-white" : "text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-white/10")}>
+                {label} {!isLoading && !isError && <span className="tabular-nums opacity-80">{count}</span>}
               </button>
-            )}
+            ))}
           </div>
-
-          {/* Filter & Sort Controls */}
-          <div className="grid w-full grid-cols-1 gap-2.5 sm:flex sm:w-auto sm:flex-wrap">
-            <div className="flex min-w-0 items-center gap-2 rounded-full border border-slate-200/80 bg-slate-50/80 px-4 py-2.5 dark:border-white/10 dark:bg-white/5 sm:w-auto">
-              <Filter className="h-4 w-4 text-slate-400" />
-              <select 
-                value={filter} 
-                onChange={e => setFilter(e.target.value)}
-                className="min-w-0 flex-1 cursor-pointer bg-transparent pr-1 text-xs font-semibold text-slate-700 focus:outline-none dark:text-slate-300 sm:text-sm"
-                aria-label="Lọc trạng thái"
-              >
-                <option value="all">Tất cả bài tập</option>
-                <option value="visible">Đang hiển thị</option>
-                <option value="hidden">Đã ẩn</option>
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+            <label className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" aria-hidden />
+              <input type="search" aria-label="Tìm kiếm bài tập" placeholder="Tìm tên bài hoặc môn học"
+                value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} className={field + " w-full pl-9"} />
+            </label>
+            <div className="grid grid-cols-2 gap-2 sm:contents">
+              <select className={field} aria-label="Loại bài" value={kind} onChange={(event) => setKind(event.target.value)}>
+                <option value="all">Mọi loại bài</option>
+                <option value="assignment">Bài tập</option>
+                <option value="quiz">Quiz</option>
               </select>
-            </div>
-
-            <div className="flex min-w-0 items-center gap-2 rounded-full border border-slate-200/80 bg-slate-50/80 px-4 py-2.5 dark:border-white/10 dark:bg-white/5 sm:w-auto">
-              <svg className="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 4h13M3 8h9m-9 4h9m5-4v12m0 0l-4-4m4 4l4-4" />
-              </svg>
-              <select 
-                value={sortBy} 
-                onChange={e => setSortBy(e.target.value as any)}
-                className="min-w-0 flex-1 cursor-pointer bg-transparent pr-1 text-xs font-semibold text-slate-700 focus:outline-none dark:text-slate-300 sm:text-sm"
-                aria-label="Sắp xếp theo"
-              >
-                <option value="date">Mới nhất (Ngày tạo)</option>
-                <option value="title">Tên bài (A-Z)</option>
+              <select className={field} aria-label="Sắp xếp bài tập" value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
+                <option value="date">Mới nhất</option>
+                <option value="title">Tên A–Z</option>
                 <option value="score">Điểm cao nhất</option>
               </select>
             </div>
           </div>
         </div>
 
-        {/* Results count */}
-        {(searchTerm || filter !== "all") && (
-          <div className="mt-3 flex items-center justify-between text-xs text-slate-500 px-2">
-            <span>Tìm thấy {sorted.length} bài tập</span>
-            {searchTerm && (
-              <button
-                onClick={() => { setSearchTerm(""); setFilter("all"); }}
-                className="text-[#0066cc] dark:text-blue-400 hover:underline font-semibold"
-              >
-                Xóa bộ lọc
-              </button>
-            )}
+        {isError ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">Không tải được danh sách bài tập. <Button variant="outline" onClick={() => refetch()}>Thử lại</Button></div>
+        ) : isLoading ? (
+          <div role="status" className="divide-y divide-slate-100 px-4 dark:divide-white/10">
+            <span className="sr-only">Đang tải bài tập</span>
+            {[1, 2, 3].map((row) => <div key={row} aria-hidden className="space-y-2 py-4"><div className="h-4 w-1/2 animate-pulse rounded-md bg-slate-200 dark:bg-white/10" /><div className="h-3 w-1/3 animate-pulse rounded-md bg-slate-100 dark:bg-white/5" /></div>)}
           </div>
-        )}
-      </div>
-
-      {/* Assignment Grid */}
-      {isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-          <CardSkeleton />
-          <CardSkeleton />
-          <CardSkeleton />
-          <CardSkeleton />
-          <CardSkeleton />
-          <CardSkeleton />
-        </div>
-      ) : sorted.length === 0 ? (
-        <div className="rounded-[2.5rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-12 text-center flex flex-col items-center justify-center">
-          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-500/10 text-[#0066cc] dark:text-blue-400">
-            <LayoutList className="h-8 w-8" />
-          </div>
-          <p className="text-base font-bold text-slate-800 dark:text-slate-200">Không tìm thấy bài tập nào!</p>
-          <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-sm">
-            {searchTerm 
-              ? "Hãy thử đổi từ khóa tìm kiếm hoặc xóa bộ lọc."
-              : "Tạo bài tập đầu tiên để bắt đầu quá trình giảng dạy."}
-          </p>
-          {!searchTerm && (
-            <Button
-              variant="brand"
-              onClick={() => setShowCreateAssignmentModal(true)}
-              className="mt-6 rounded-full bg-[#0066cc] hover:bg-[#005bb5] shadow-lg shadow-blue-500/25 px-6 py-2.5 text-xs font-semibold active:scale-95 transition-all"
-            >
-              <Plus className="h-4 w-4 mr-1.5" />
-              Tạo bài tập ngay
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-          {sorted.map((a: any) => (
-            <div
-              key={a.id}
-              className="group rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] hover:shadow-[0_16px_40px_rgba(0,102,204,0.12)] hover:border-blue-500/30 hover:-translate-y-1 transition-all duration-300 ease-spring flex flex-col p-5 sm:p-6"
-            >
-              {/* Header Badge */}
-              <div className="flex items-start justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className={`px-3 py-1 rounded-full text-xs font-bold border ${a.subject === "Toán" || a.subject === "Toan"
-                    ? "bg-blue-500/10 text-[#0066cc] dark:text-blue-300 border-blue-500/20"
-                    : a.subject === "Lý" || a.subject === "Ly"
-                      ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border-indigo-500/20"
-                      : "bg-slate-200/50 dark:bg-white/10 text-slate-700 dark:text-slate-300 border-black/5 dark:border-white/10"
-                  }`}>
-                    {a.subject || "Chung"}
-                  </span>
-                  {a.grade && (
-                    <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 border border-black/5 dark:border-white/5">
-                      {a.grade}
-                    </span>
-                  )}
-                </div>
-                <div className="flex-shrink-0">
-                  {a.is_hidden ? (
-                    <Tooltip content="Đang ẩn">
-                      <div className="p-1.5 rounded-xl bg-slate-100 dark:bg-white/5 text-slate-500">
-                        <EyeOff className="h-4 w-4" />
-                      </div>
-                    </Tooltip>
-                  ) : (
-                    <Tooltip content="Đang hiển thị">
-                      <div className="p-1.5 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                        <Eye className="h-4 w-4" />
-                      </div>
-                    </Tooltip>
-                  )}
-                </div>
-              </div>
-
-              {/* Title */}
-              <Tooltip content={a.title.length > 50 ? a.title : ""}>
-                <h3 className="text-base sm:text-[17px] font-bold text-slate-900 dark:text-white mb-4 line-clamp-2 leading-tight min-h-[2.75rem] tracking-[-0.01em] group-hover:text-[#0066cc] dark:group-hover:text-blue-400 transition-colors">
-                  <MathText text={a.title} />
-                </h3>
-              </Tooltip>
-
-              {/* Meta Info */}
-              <div className="space-y-2.5 text-xs sm:text-[13px] text-slate-600 dark:text-slate-400 flex-1 bg-slate-50/80 dark:bg-white/5 p-3.5 rounded-2xl border border-slate-200/50 dark:border-white/5 mb-4">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-2">
-                    <Clock className="h-4 w-4 text-slate-400" />
-                    Thời gian
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-200">
-                    {a.duration_minutes ? `${a.duration_minutes} phút` : "Không giới hạn"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-2">
-                    <Award className="h-4 w-4 text-slate-400" />
-                    Tổng điểm
-                  </span>
-                  <span className="font-extrabold text-[#0066cc] dark:text-blue-400">{a.total_score || 0} điểm</span>
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="grid grid-cols-1 gap-2 border-t border-black/5 pt-3 min-[420px]:grid-cols-2 dark:border-white/5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={(e) => handleCopyLink(a.id, e)}
-                  className="min-h-11 w-full rounded-full bg-white/80 px-3.5 py-2 text-xs font-semibold transition-all duration-300 ease-spring hover:bg-blue-500/10 hover:text-[#0066cc] active:scale-95 dark:border-white/10 dark:bg-white/5 dark:hover:bg-blue-500/20 dark:hover:text-blue-400"
-                  title="Sao chép link bài tập"
-                  aria-label="Sao chép link bài tập"
-                >
-                  <Copy className="h-3.5 w-3.5 mr-1.5 text-slate-500 group-hover:text-[#0066cc]" />
-                  <span>Sao chép link</span>
-                </Button>
-                <Link href={`/admin/assignments/${a.id}`} className="w-full">
-                  <Button variant="outline" size="sm" className="w-full rounded-full bg-white/80 dark:bg-white/5 backdrop-blur-md border-black/[0.06] dark:border-white/10 hover:bg-black/[0.04] dark:hover:bg-white/10 group font-semibold text-xs py-2 active:scale-95 transition-all duration-300 ease-spring">
-                    <Edit className="h-3.5 w-3.5 mr-1 group-hover:scale-110 transition-transform" />
-                    <span>Quản lý</span>
-                  </Button>
-                </Link>
-              </div>
+        ) : (
+          <>
+            <div className="flex min-h-10 items-center justify-between gap-2 px-4 text-xs text-slate-600 dark:text-slate-400">
+              <span role="status">{sorted.length} bài</span>
+              {hasFilters && <button type="button" onClick={resetFilters} className="min-h-10 font-semibold text-[#0066cc] hover:underline dark:text-blue-300">Xóa bộ lọc</button>}
             </div>
-          ))}
-        </div>
-      )}
+            {!sorted.length ? (
+              <div className="flex flex-col items-center gap-2 border-t border-slate-200 p-6 text-center dark:border-white/10 sm:p-10">
+                <LayoutList className="size-7 text-slate-400" aria-hidden />
+                <p className="font-semibold">{assignments.length ? "Không có bài phù hợp" : "Chưa có bài tập"}</p>
+                {!assignments.length && <Button variant="brand" onClick={() => setShowCreateAssignmentModal(true)}>Tạo bài đầu tiên</Button>}
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-white/10 dark:border-white/10">
+                {sorted.map((assignment) => {
+                  const href = `/admin/assignments/${assignment.id}`;
+                  const quiz = assignment.type === "QUIZ";
+                  return (
+                    <li key={assignment.id} className="grid min-w-0 items-center gap-2 px-4 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.025] lg:grid-cols-[minmax(0,1fr)_auto]">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span className={cn("mt-0.5 hidden size-9 shrink-0 items-center justify-center rounded-xl sm:flex",
+                          quiz ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "bg-blue-50 text-[#0066cc] dark:bg-blue-950 dark:text-blue-300")}>
+                          {quiz ? <Zap className="size-4" /> : <FileText className="size-4" />}
+                        </span>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                            <Link href={href} className="min-w-0 break-words font-semibold text-slate-950 hover:text-[#0066cc] dark:text-white dark:hover:text-blue-300">
+                              <MathText text={assignment.title} />
+                            </Link>
+                            <span className={cn("rounded-full px-2 py-0.5 text-xs",
+                              assignment.is_hidden ? "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300" : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300")}>
+                              {assignment.is_hidden ? "Đã ẩn" : "Đang hiển thị"}
+                            </span>
+                          </div>
+                          <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
+                            <span>{quiz ? "Quiz" : "Bài tập"} · {assignment.subject || "Chung"}{assignment.grade ? ` · ${assignment.grade}` : ""}</span>
+                            <span>{assignment.duration_minutes ? `${assignment.duration_minutes} phút` : "Không giới hạn"} · {assignment.total_score || 0} điểm</span>
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {assignment.is_hidden && <Link className={rowAction} href={href + "?tab=questions"}>Soạn câu hỏi</Link>}
+                        <Link className={rowAction} href={href + "?tab=assign"}>Giao bài</Link>
+                        <Link className={rowAction} href={href + "?tab=students"}>Bài nộp</Link>
+                        <Button variant="ghost" size="icon" aria-label={`Sao chép link ${assignment.title}`} title="Sao chép link" onClick={() => handleCopyLink(assignment.id)}><Copy className="size-4" /></Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
+
+      <CreateQuizModal isOpen={showCreateQuizModal} onClose={() => setShowCreateQuizModal(false)} />
+      <CreateAssignmentModal isOpen={showCreateAssignmentModal} onClose={() => setShowCreateAssignmentModal(false)} />
     </div>
-
-      <CreateQuizModal
-        isOpen={showCreateQuizModal}
-        onClose={() => setShowCreateQuizModal(false)}
-      />
-
-      <CreateAssignmentModal
-        isOpen={showCreateAssignmentModal}
-        onClose={() => setShowCreateAssignmentModal(false)}
-      />
-    </>
   );
 }

@@ -1,171 +1,80 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
 import Image from "next/image";
-import clsx from "clsx";
-import { BookOpen, CalendarPlus, CloudSun, FileText, Home, Moon, Sparkles, Sun } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { BookOpen, CalendarDays, FileText } from "lucide-react";
 import dynamic from "next/dynamic";
 import { AssignmentList } from "@/components/AssignmentList";
 import { ScheduleRegistrationPanel } from "@/features/schedule/ScheduleRegistrationPanel";
-
-const DocumentsPanel = dynamic(
-  () => import("@/features/documents/DocumentsPanel").then((mod) => mod.DocumentsPanel),
-  { ssr: false }
-);
 import { MotivationalQuoteCard } from "@/components/MotivationalQuoteCard";
-import type { Assignment, StudentScheduleItem } from "@/lib/types";
-import bgImg from "@/app/bg.jpg";
+import type { Assignment } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import tutorPortrait from "@/app/bg.jpg";
 
-type HomeTabsProps = {
-  assignments: Assignment[];
-  schedules?: StudentScheduleItem[];
-  studentName?: string;
-  greeting: string;
-  greetingKind: "morning" | "afternoon" | "evening";
-};
+const DocumentsPanel = dynamic(() => import("@/features/documents/DocumentsPanel").then((module) => module.DocumentsPanel), {
+  ssr: false,
+  loading: () => <p role="status" className="p-4 text-sm">Đang tải tài liệu…</p>,
+});
 
 const tabs = [
-  { id: "home", label: "Trang chủ", icon: Home },
-  { id: "schedule", label: "Đăng ký lịch học", icon: CalendarPlus },
-  { id: "documents", label: "Tài liệu", icon: FileText },
+  { id: "home", label: "Học tập", icon: BookOpen, href: "/" },
+  { id: "schedule", label: "Lịch học", icon: CalendarDays, href: "/?tab=schedule" },
+  { id: "documents", label: "Tài liệu", icon: FileText, href: "/?tab=documents" },
 ] as const;
 
-type TabId = (typeof tabs)[number]["id"];
-
-export function HomeTabs({ assignments, schedules = [], studentName, greeting, greetingKind }: HomeTabsProps) {
-  const [activeTab, setActiveTab] = useState<TabId>("home");
-  const GreetingIcon = greetingKind === "morning" ? Sun : greetingKind === "afternoon" ? CloudSun : Moon;
-  const iconColor =
-    greetingKind === "morning"
-      ? "text-amber-500 dark:text-amber-400"
-      : greetingKind === "afternoon"
-        ? "text-orange-500 dark:text-orange-400"
-        : "text-indigo-500 dark:text-indigo-400";
-
-  const activeIndex = tabs.findIndex((t) => t.id === activeTab);
+export function HomeTabs({ assignments, studentName, greeting, initialNow }: {
+  assignments: Assignment[];
+  studentName?: string;
+  greeting: string;
+  initialNow: number;
+}) {
+  const params = useSearchParams();
+  const activeTab = tabs.find(({ id }) => id === params.get("tab"))?.id ?? "home";
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto px-3.5 sm:px-6 md:px-8 pb-12 sm:pb-16">
-      {/* Desktop & Mobile Segmented Control with Liquid Sliding Pill */}
-      <div className="flex justify-center mb-6 sm:mb-8 px-1">
-        <div className="relative grid grid-cols-3 p-1.5 rounded-full bg-white/70 dark:bg-[#1a1a1e]/80 backdrop-blur-2xl border border-white/60 dark:border-white/10 shadow-glass w-full max-w-md sm:max-w-lg select-none">
-          {/* Liquid Sliding Indicator Pill (Mathematical Pixel-Perfect Match to Grid Columns) */}
-          <div
-            className="absolute top-1.5 bottom-1.5 rounded-full bg-white dark:bg-[#2c2c30] shadow-md border border-black/[0.04] dark:border-white/10 transition-transform duration-400 ease-liquid pointer-events-none"
-            style={{
-              width: "calc((100% - 12px) / 3)",
-              left: "6px",
-              transform: `translateX(${activeIndex * 100}%)`,
-            }}
-          />
+    <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 pb-10 sm:space-y-6 sm:px-6 md:px-8">
+      <nav aria-label="Khu vực học tập" className="grid w-full max-w-lg grid-cols-3 gap-1 rounded-2xl border border-white/60 bg-white/75 p-1 backdrop-blur-xl dark:border-white/10 dark:bg-[#1d1d1f]/85">
+        {tabs.map(({ id, label, href, icon: Icon }) => (
+          <Link key={id} href={href} scroll={false} aria-current={activeTab === id ? "page" : undefined}
+            className={cn("flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl px-1 text-sm font-semibold transition-colors",
+              activeTab === id ? "bg-[#0066cc] text-white shadow-md shadow-blue-500/20" : "text-slate-600 hover:bg-blue-50 dark:text-slate-300 dark:hover:bg-white/10")}>
+            <Icon className="size-4 shrink-0" aria-hidden />{label}
+          </Link>
+        ))}
+      </nav>
 
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={clsx(
-                  "relative z-10 w-full flex items-center justify-center gap-1 sm:gap-2 px-1.5 sm:px-4 py-2 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold transition-colors duration-300 min-w-0 select-none",
-                  isActive
-                    ? "text-[#0066cc] dark:text-[#2997ff]"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white"
-                )}
-              >
-                <Icon className={clsx("h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 transition-transform duration-300", isActive ? "scale-110" : "scale-100")} />
-                <span className="truncate">
-                  {tab.id === "schedule" ? (
-                    <>
-                      <span>Đăng ký lịch</span>
-                      <span className="hidden min-[450px]:inline"> học</span>
-                    </>
-                  ) : (
-                    tab.label
-                  )}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {activeTab === "home" && (
+        <>
+          <section aria-labelledby="student-home-heading"
+            className="relative isolate grid min-w-0 items-center gap-5 overflow-hidden rounded-[2rem] bg-[#071d3b] px-5 py-6 text-white shadow-[0_18px_50px_-24px_rgba(0,66,150,0.65)] ring-1 ring-white/10 sm:px-8 sm:py-8 md:grid-cols-[minmax(0,1fr)_auto] md:gap-10 md:rounded-[2.5rem] lg:px-12 lg:py-9">
+            <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_4%_0%,#154d8e_0%,transparent_55%),radial-gradient(ellipse_at_85%_110%,#075b9a_0%,transparent_59%)]" />
+            <div aria-hidden className="pointer-events-none absolute -bottom-64 left-[20%] -z-10 size-[31rem] rounded-full border border-white/10 shadow-[0_0_0_2.5rem_rgba(148,207,255,0.045),0_0_0_5rem_rgba(148,207,255,0.035),0_0_0_7.5rem_rgba(148,207,255,0.025)]" />
 
-      {/* Tab Content with Spring Enter Animation */}
-      <div key={activeTab} className="animate-tab-enter">
-        {activeTab === "home" && (
-          <div className="space-y-8">
-            {/* Hero Card */}
-            <div className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-white/90 via-blue-50/50 to-indigo-50/30 dark:from-[#18181b]/85 dark:via-[#131317]/70 dark:to-blue-950/25 backdrop-blur-2xl border border-white/80 dark:border-white/10 p-6 sm:p-10 lg:p-12 shadow-[0_20px_60px_-15px_rgba(0,102,204,0.08)] dark:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.7)] transition-all">
-              {/* Subtle ambient lighting orb */}
-              <div className="pointer-events-none absolute -right-20 -top-20 w-80 h-80 rounded-full bg-gradient-to-br from-blue-400/25 to-sky-300/10 blur-3xl dark:from-blue-600/15" />
-              <div className="pointer-events-none absolute -left-20 -bottom-20 w-72 h-72 rounded-full bg-gradient-to-tr from-indigo-400/15 to-transparent blur-3xl dark:from-indigo-600/10" />
+            <figure className="relative isolate mx-auto aspect-[5/6] w-44 max-w-full overflow-hidden rounded-[1.5rem] bg-[#0b3655] shadow-2xl ring-1 ring-white/25 sm:w-48 md:order-2 md:mx-0 md:aspect-square md:w-60 md:rounded-[2rem] lg:w-72">
+              <Image src={tutorPortrait} alt="" fill priority
+                sizes="(min-width: 1024px) 288px, (min-width: 768px) 240px, (min-width: 640px) 192px, 176px"
+                className="object-cover object-[center_34%] md:object-[center_35%]" />
+              <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-[#06172e]/85 via-transparent to-transparent" />
+              <figcaption className="absolute inset-x-3 bottom-3 text-center text-xs font-semibold leading-snug text-white md:bottom-4 md:[text-shadow:0_2px_8px_#06172e] lg:bottom-5">
+                <span className="md:block md:text-[11px] md:font-medium md:tracking-wide md:text-sky-100">Gia sư</span>{" "}
+                <span className="md:block md:text-sm md:font-bold lg:text-base">Đào Bá Anh Quân</span>
+              </figcaption>
+            </figure>
 
-              <div className="flex flex-col md:flex-row items-center justify-between gap-8 relative z-10">
-                <div className="flex flex-col items-center md:items-start text-center md:text-left flex-1 min-w-0">
-                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0066cc]/10 text-[#0066cc] dark:bg-blue-500/15 dark:text-blue-300 text-xs font-bold mb-4 border border-blue-500/20 shadow-sm backdrop-blur-md">
-                    <BookOpen className="h-3.5 w-3.5" />
-                    <span>Hệ thống bài tập & học tập trực tuyến</span>
-                    <Sparkles className="h-3 w-3 text-amber-500 animate-pulse" />
-                  </div>
-
-                  {/* Mobile portrait view */}
-                  <div className="md:hidden w-[200px] h-[200px] sm:w-[260px] sm:h-[260px] rounded-[2rem] overflow-hidden mb-4 relative shadow-[0_16px_40px_rgba(0,0,0,0.12)] border border-white/80 dark:border-white/10">
-                    <Image
-                      src={bgImg}
-                      alt="Đào Bá Anh Quân"
-                      fill
-                      className="object-cover object-[center_35%]"
-                      priority
-                    />
-                  </div>
-
-                  <div className="mb-3 md:mb-5 relative z-10 flex justify-center md:justify-start">
-                    <h1
-                      className="font-extrabold tracking-[-0.03em] text-[#1d1d1f] dark:text-white break-words sm:whitespace-nowrap leading-[1.15]"
-                      style={{ fontSize: "clamp(24px, 3.8vw, 64px)" }}
-                    >
-                      Gia sư Đào Bá Anh Quân
-                    </h1>
-                  </div>
-
-                  <div className="flex flex-col items-center md:items-start w-full">
-                    <div className="flex items-center justify-center md:justify-start gap-2.5 text-[18px] sm:text-[22px] md:text-[26px] font-medium text-[#1d1d1f]/85 dark:text-white/90 tracking-tight leading-[1.3] mb-2">
-                      <GreetingIcon className={`h-6 w-6 sm:h-7 sm:w-7 ${iconColor}`} />
-                      <h2>
-                        {greeting}, <span className="font-bold text-[#0066cc] dark:text-[#2997ff]">{studentName || "Học sinh"}</span>.
-                      </h2>
-                    </div>
-                    <MotivationalQuoteCard />
-                  </div>
-                </div>
-
-                {/* Desktop portrait view */}
-                <div className="hidden md:block shrink-0 relative w-72 h-72 lg:w-[340px] lg:h-[340px]">
-                  <div className="relative w-full h-full rounded-[2rem] overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.15)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.6)] border border-white/80 dark:border-white/10 group">
-                    <Image
-                      src={bgImg}
-                      alt="Đào Bá Anh Quân"
-                      fill
-                      className="object-cover object-[center_35%] transition-transform duration-700 ease-spring group-hover:scale-105"
-                      priority
-                    />
-                  </div>
-                </div>
-              </div>
+            <div className="min-w-0 text-center md:order-1 md:text-left">
+              <h1 id="student-home-heading" className="min-w-0 break-words leading-[1.07] tracking-[-0.04em]">
+                <span className="block text-xl font-medium text-blue-100 sm:text-2xl">{greeting},</span>
+                <span className="mt-1 block text-[clamp(2rem,5vw,4rem)] font-bold text-white">{studentName || "bạn"}</span>
+              </h1>
+              <MotivationalQuoteCard />
             </div>
-
-            <AssignmentList
-              assignments={assignments}
-              schedules={schedules}
-              onNavigateToSchedule={() => setActiveTab("schedule")}
-            />
-          </div>
-        )}
-
-        {activeTab === "schedule" && <ScheduleRegistrationPanel />}
-        {activeTab === "documents" && <DocumentsPanel />}
-      </div>
+          </section>
+          <AssignmentList assignments={assignments} initialNow={initialNow} />
+        </>
+      )}
+      {activeTab === "schedule" && <ScheduleRegistrationPanel />}
+      {activeTab === "documents" && <DocumentsPanel />}
     </div>
   );
 }
-

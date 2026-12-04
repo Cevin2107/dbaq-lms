@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Clock,
   Plus,
@@ -10,53 +10,43 @@ import {
   RefreshCw,
   Edit2,
   Calendar,
-  Sparkles,
-  CheckCircle2,
   Copy,
   Check,
   ExternalLink,
-  Link2,
-  Search,
+  Settings,
   X,
-  AlertCircle,
   CalendarSync,
 } from "lucide-react";
+import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { Button } from "@/components/ui/Button";
 import clsx from "clsx";
 
-type Shift = { id: string; name: string; start_time: string; end_time: string };
-type AvailableSchedule = { id: string; day_of_week: number; shift_id: string };
+import { RegistrationCalendar } from "@/features/admin/schedule/components/RegistrationCalendar";
+import { DAYS, type Shift, type AvailableSchedule, type StudentRegistration, type StudentLimit } from "@/features/admin/schedule/lib/registrationTypes";
 
-type StudentRegistration = {
-  registration_id: string;
-  available_schedule_id: string;
-  day_of_week: number;
-  shift: Shift;
-};
-
-type StudentLimit = {
-  id: string;
-  full_name: string;
-  max_shifts: number;
-};
-
-const DAYS = [
-  { value: 2, label: "Thứ 2" },
-  { value: 3, label: "Thứ 3" },
-  { value: 4, label: "Thứ 4" },
-  { value: 5, label: "Thứ 5" },
-  { value: 6, label: "Thứ 6" },
-  { value: 7, label: "Thứ 7" },
-  { value: 8, label: "Chủ nhật" },
-];
+const WORKSPACES = [
+  { id: "calendar", label: "Lịch tuần", icon: Calendar },
+  { id: "students", label: "Học sinh", icon: Users },
+  { id: "settings", label: "Cài đặt lịch", icon: Settings },
+] as const;
+const panelStyle = "min-w-0 rounded-[2rem] border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1d1d1f] sm:p-6";
+const fieldStyle = "min-h-11 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-white/10 dark:bg-[#232326]";
+const availabilityKey = (slot: AvailableSchedule) => `${slot.day_of_week}-${slot.shift_id}`;
 
 export default function TeachingSchedulePage() {
+  const [workspace, setWorkspace] = useState<(typeof WORKSPACES)[number]["id"]>("calendar");
+  const [calendarStudent, setCalendarStudent] = useState("");
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [availableSchedules, setAvailableSchedules] = useState<AvailableSchedule[]>([]);
+  const savedAvailability = useRef<AvailableSchedule[]>([]);
+  const [availabilityDraft, setAvailabilityDraft] = useState<AvailableSchedule[] | null>(null);
   const [studentLimits, setStudentLimits] = useState<StudentLimit[]>([]);
   const [registrationsByStudent, setRegistrationsByStudent] = useState<Record<string, StudentRegistration[]>>({});
 
   const [selectedProxyStudent, setSelectedProxyStudent] = useState<string>("");
+  const [proxyOpen, setProxyOpen] = useState(false);
+  const [proxyError, setProxyError] = useState("");
+  const proxyDialog = useRef<HTMLDialogElement>(null);
   const [proxySelections, setProxySelections] = useState<string[]>([]);
   const [proxySaving, setProxySaving] = useState(false);
   const [applyingMonth, setApplyingMonth] = useState(false);
@@ -64,6 +54,7 @@ export default function TeachingSchedulePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: "", text: "" });
+  const messageTimer = useRef<ReturnType<typeof setTimeout>>();
 
   const [newShift, setNewShift] = useState({ name: "", start_time: "", end_time: "" });
 
@@ -78,12 +69,14 @@ export default function TeachingSchedulePage() {
       setOriginUrl(window.location.origin);
     }
   }, []);
+  useEffect(() => () => clearTimeout(messageTimer.current), []);
 
   const registrationUrl = `${originUrl}/register-schedule`;
 
   const showMessage = (type: "success" | "error", text: string) => {
     setMessage({ type, text });
-    setTimeout(() => setMessage({ type: "", text: "" }), 3500);
+    clearTimeout(messageTimer.current);
+    messageTimer.current = setTimeout(() => setMessage({ type: "", text: "" }), 4500);
   };
 
   const handleCopyLink = async () => {
@@ -108,8 +101,8 @@ export default function TeachingSchedulePage() {
     }
   };
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchData = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     try {
       const [shiftsRes, availableRes, regsRes, limitsRes] = await Promise.all([
         fetch("/api/admin/shifts"),
@@ -118,26 +111,46 @@ export default function TeachingSchedulePage() {
         fetch("/api/admin/student-limits"),
       ]);
 
-      if (shiftsRes.ok) setShifts(await shiftsRes.json());
-      if (availableRes.ok) setAvailableSchedules(await availableRes.json());
+      if (![shiftsRes, availableRes, regsRes, limitsRes].every((res) => res.ok)) {
+        throw new Error("Unable to load registration data");
+      }
 
-      if (regsRes.ok) {
-        const regsData = await regsRes.json();
-        const regMap: Record<string, StudentRegistration[]> = {};
-        for (const r of regsData) {
-          regMap[r.student_id] = r.registrations;
+      const [nextShifts, nextSchedules, nextRegistrations, nextStudents] = await Promise.all([
+        shiftsRes.json(), availableRes.json(), regsRes.json(), limitsRes.json(),
+      ]);
+      const regMap: Record<string, StudentRegistration[]> = {};
+      for (const registration of nextRegistrations) {
+        regMap[registration.student_id] = registration.registrations;
+      }
+      setShifts(nextShifts);
+      const previous = savedAvailability.current;
+      savedAvailability.current = nextSchedules;
+      setAvailabilityDraft((draft) => {
+        if (!draft) return null;
+        const previousKeys = new Set(previous.map(availabilityKey));
+        const draftKeys = new Set(draft.map(availabilityKey));
+        const latest = new Map<string, AvailableSchedule>(
+          nextSchedules.map((slot: AvailableSchedule) => [availabilityKey(slot), slot]),
+        );
+        // Keep draft changes while picking up slot updates made from the weekly calendar.
+        for (const key of previousKeys) if (!draftKeys.has(key)) latest.delete(key);
+        for (const slot of draft) {
+          const key = availabilityKey(slot);
+          if (!previousKeys.has(key) && !latest.has(key)) latest.set(key, slot);
         }
-        setRegistrationsByStudent(regMap);
-      }
-
-      if (limitsRes.ok) {
-        setStudentLimits(await limitsRes.json());
-      }
+        return [...latest.values()];
+      });
+      setAvailableSchedules(nextSchedules);
+      setRegistrationsByStudent(regMap);
+      setStudentLimits(nextStudents);
+      return true;
     } catch (err) {
       console.error(err);
       showMessage("error", "Lỗi khi tải dữ liệu.");
+      if (!showLoading) throw err;
+      return false;
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, []);
 
@@ -145,14 +158,48 @@ export default function TeachingSchedulePage() {
     fetchData();
   }, [fetchData]);
 
+  const refreshCalendar = useCallback(async () => {
+    await fetchData(false);
+  }, [fetchData]);
+
   useEffect(() => {
-    if (selectedProxyStudent) {
-      const regs = registrationsByStudent[selectedProxyStudent] || [];
-      setProxySelections(regs.map((r) => r.available_schedule_id));
-    } else {
-      setProxySelections([]);
-    }
-  }, [selectedProxyStudent, registrationsByStudent]);
+    const dialog = proxyDialog.current;
+    if (proxyOpen && !dialog?.open) dialog?.showModal();
+    if (!proxyOpen && dialog?.open) dialog.close();
+  }, [proxyOpen, loading]);
+
+  const editedAvailability = availabilityDraft ?? availableSchedules;
+  const savedSlotKeys = new Set(availableSchedules.map(availabilityKey));
+  const editedSlotKeys = new Set(editedAvailability.map(availabilityKey));
+  const availabilityDirty = savedSlotKeys.size !== editedSlotKeys.size ||
+    [...editedSlotKeys].some((key) => !savedSlotKeys.has(key));
+  const slotOwners = new Map(Object.entries(registrationsByStudent).flatMap(([studentId, regs]) =>
+    regs.map((reg) => [reg.available_schedule_id, studentId] as const)));
+  const proxyStudent = studentLimits.find((student) => student.id === selectedProxyStudent);
+  const proxyOriginal = (registrationsByStudent[selectedProxyStudent] ?? []).map((reg) => reg.available_schedule_id);
+  const proxyDirty = proxyOriginal.length !== proxySelections.length ||
+    proxyOriginal.some((id) => !proxySelections.includes(id));
+
+  const loadProxyStudent = (studentId: string) => {
+    setSelectedProxyStudent(studentId);
+    setProxySelections((registrationsByStudent[studentId] ?? []).map((reg) => reg.available_schedule_id));
+    setProxyError("");
+  };
+
+  const openProxy = (studentId = "") => {
+    loadProxyStudent(studentId);
+    setProxyOpen(true);
+  };
+
+  const canDiscardProxy = () => !proxyDirty || window.confirm("Bỏ các thay đổi chưa lưu của đăng ký hộ?");
+
+  const closeProxy = () => {
+    if (!proxySaving && canDiscardProxy()) setProxyOpen(false);
+  };
+
+  const changeProxyStudent = (studentId: string) => {
+    if (canDiscardProxy()) loadProxyStudent(studentId);
+  };
 
   const handleAddShift = async () => {
     if (!newShift.name || !newShift.start_time || !newShift.end_time) {
@@ -196,12 +243,12 @@ export default function TeachingSchedulePage() {
   };
 
   const toggleAvailability = (day_of_week: number, shift_id: string) => {
-    const exists = availableSchedules.some((s) => s.day_of_week === day_of_week && s.shift_id === shift_id);
-    if (exists) {
-      setAvailableSchedules(availableSchedules.filter((s) => !(s.day_of_week === day_of_week && s.shift_id === shift_id)));
-    } else {
-      setAvailableSchedules([...availableSchedules, { id: "", day_of_week, shift_id }]);
-    }
+    const isSlot = (slot: AvailableSchedule) => slot.day_of_week === day_of_week && slot.shift_id === shift_id;
+    setAvailabilityDraft((draft) => {
+      const current = draft ?? availableSchedules;
+      return current.some(isSlot) ? current.filter((slot) => !isSlot(slot))
+        : [...current, { id: "", day_of_week, shift_id }];
+    });
   };
 
   const handleSelectAllAvailability = () => {
@@ -211,26 +258,28 @@ export default function TeachingSchedulePage() {
         all.push({ id: "", day_of_week: day.value, shift_id: shift.id });
       });
     });
-    setAvailableSchedules(all);
-    showMessage("success", "Đã chọn mở tất cả các ca trong tuần. Hãy nhấn 'Lưu lịch mở' để hoàn tất.");
+    setAvailabilityDraft(all);
   };
 
   const handleClearAllAvailability = () => {
-    setAvailableSchedules([]);
-    showMessage("success", "Đã bỏ chọn tất cả các ca. Hãy nhấn 'Lưu lịch mở' để hoàn tất.");
+    setAvailabilityDraft([]);
   };
 
   const handleSaveAvailability = async () => {
+    if (!availabilityDirty || saving) return;
+    const affected = availableSchedules.filter((slot) =>
+      !editedSlotKeys.has(availabilityKey(slot)) && slotOwners.has(slot.id)).length;
+    if (affected && !window.confirm(`Đóng các ca đã chọn sẽ xóa ${affected} lịch đã đăng ký. Tiếp tục lưu?`)) return;
     setSaving(true);
     try {
       const res = await fetch("/api/admin/available-schedules", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ schedules: availableSchedules }),
+        body: JSON.stringify({ schedules: editedAvailability }),
       });
       if (res.ok) {
-        showMessage("success", "Đã lưu danh sách ca mở đăng ký! Bạn có thể sao chép link gửi cho học sinh ngay.");
-        fetchData();
+        setAvailabilityDraft(null);
+        if (await fetchData()) showMessage("success", "Đã lưu lịch mở đăng ký.");
       } else {
         const data = await res.json().catch(() => ({}));
         showMessage("error", data.error || "Không thể lưu lịch mở.");
@@ -250,8 +299,9 @@ export default function TeachingSchedulePage() {
         body: JSON.stringify({ id: studentId, student_id: studentId, max_shifts: maxShifts }),
       });
       if (res.ok) {
+        setStudentLimits((current) => current.map((student) =>
+          student.id === studentId ? { ...student, max_shifts: maxShifts } : student));
         showMessage("success", "Đã cập nhật số ca tối đa.");
-        fetchData();
       } else {
         const data = await res.json().catch(() => ({}));
         showMessage("error", data.error || "Không thể cập nhật số ca tối đa.");
@@ -263,28 +313,34 @@ export default function TeachingSchedulePage() {
 
   const handleResetRegistration = async (studentId: string, studentName: string) => {
     if (!confirm(`Bạn có chắc chắn muốn xoá toàn bộ lịch đăng ký của học sinh ${studentName}?`)) return;
+    setProxySaving(true);
+    setProxyError("");
     try {
       const res = await fetch(`/api/admin/schedule-registrations?student_id=${studentId}`, { method: "DELETE" });
       if (res.ok) {
+        setRegistrationsByStudent((current) => ({ ...current, [studentId]: [] }));
+        setProxyOpen(false);
         showMessage("success", `Đã xoá đăng ký của ${studentName}.`);
-        fetchData();
       } else {
         const data = await res.json().catch(() => ({}));
-        showMessage("error", data.error || "Không thể xoá lịch đăng ký.");
+        setProxyError(data.error || "Không thể xoá lịch đăng ký.");
       }
     } catch {
-      showMessage("error", "Lỗi kết nối.");
+      setProxyError("Lỗi kết nối.");
+    } finally {
+      setProxySaving(false);
     }
   };
 
   const toggleProxySelection = (availableScheduleId: string) => {
+    setProxyError("");
     if (proxySelections.includes(availableScheduleId)) {
       setProxySelections(proxySelections.filter((id) => id !== availableScheduleId));
     } else {
       const studentObj = studentLimits.find((s) => s.id === selectedProxyStudent);
       const studentMax = typeof studentObj?.max_shifts === "number" ? studentObj.max_shifts : 3;
       if (proxySelections.length >= studentMax) {
-        showMessage("error", `Học sinh này chỉ được chọn tối đa ${studentMax} ca.`);
+        setProxyError(`Học sinh này chỉ được chọn tối đa ${studentMax} ca.`);
         return;
       }
       setProxySelections([...proxySelections, availableScheduleId]);
@@ -292,8 +348,10 @@ export default function TeachingSchedulePage() {
   };
 
   const handleSaveProxy = async () => {
-    if (!selectedProxyStudent) return;
+    if (!selectedProxyStudent || !proxyDirty || proxySaving) return;
+    if (!proxySelections.length && !window.confirm("Bỏ toàn bộ ca đã đăng ký của học sinh này?")) return;
     setProxySaving(true);
+    setProxyError("");
     try {
       const res = await fetch("/api/admin/schedule-registrations", {
         method: "POST",
@@ -301,14 +359,16 @@ export default function TeachingSchedulePage() {
         body: JSON.stringify({ student_id: selectedProxyStudent, scheduleIds: proxySelections }),
       });
       if (res.ok) {
-        showMessage("success", "Đã lưu đăng ký hộ thành công.");
-        fetchData();
+        setProxyOpen(false);
+        const refreshed = await fetchData(false).catch(() => false);
+        if (refreshed) showMessage("success", "Đã lưu đăng ký hộ.");
+        else showMessage("error", "Đã lưu đăng ký hộ. Bấm Làm mới để tải lịch mới nhất.");
       } else {
         const data = await res.json().catch(() => ({}));
-        showMessage("error", data.error || "Không thể lưu đăng ký hộ.");
+        setProxyError(data.error || "Không thể lưu đăng ký hộ.");
       }
     } catch {
-      showMessage("error", "Lỗi kết nối.");
+      setProxyError("Lỗi kết nối.");
     } finally {
       setProxySaving(false);
     }
@@ -373,421 +433,284 @@ export default function TeachingSchedulePage() {
     );
   }
 
+
   return (
-    <div className="container-custom admin-page min-w-0 space-y-5 py-5 pb-20 animate-fade-in sm:space-y-6 sm:py-7 md:space-y-8 md:py-8 lg:pb-8">
-      {/* ─── 1. Header Tile Liquid Glass ─── */}
-      <div className="relative overflow-hidden rounded-[1.75rem] border border-white/80 bg-white/80 p-5 shadow-[0_8px_30px_rgba(0,0,0,0.04)] backdrop-blur-2xl dark:border-white/10 dark:bg-[#18181b]/80 dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] sm:rounded-[2rem] sm:p-8 md:p-10">
-        {/* Soft Ambient Light Glow */}
-        <div className="pointer-events-none absolute -right-20 -top-20 w-80 h-80 rounded-full bg-gradient-to-br from-blue-400/20 via-sky-300/15 to-transparent blur-3xl dark:from-blue-600/15" />
+    <div className={adminPageStyle}>
+      <AdminPageHeader title="Đăng ký lịch học" description="Lịch học lặp theo tuần của học sinh." actions={<>
+          <Button variant="outline" onClick={handleCopyLink}>
+            {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+            {copied ? "Đã sao chép" : "Sao chép link đăng ký"}
+          </Button>
+          <a href="/register-schedule" target="_blank" rel="noopener noreferrer"
+            aria-label="Mở trang đăng ký của học sinh" title="Mở trang đăng ký của học sinh"
+            className="inline-flex size-10 items-center justify-center rounded-full hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#0066cc] dark:hover:bg-white/10">
+            <ExternalLink className="size-4" />
+          </a>
+          <Button variant="ghost" size="icon" disabled={saving} onClick={() => {
+            if (availabilityDirty && !window.confirm("Bỏ thay đổi lịch mở chưa lưu và làm mới dữ liệu?")) return;
+            setAvailabilityDraft(null);
+            void fetchData();
+          }} aria-label="Làm mới dữ liệu" title="Làm mới dữ liệu">
+            <RefreshCw className="size-4" />
+          </Button>
+      </>} />
 
-        <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-blue-500/10 text-[#0066cc] dark:text-blue-300 text-xs font-bold border border-blue-500/20 shadow-xs">
-              <Clock className="w-3.5 h-3.5" />
-              <span>Cấu hình Ca học & Phân lịch Đăng ký</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#1d1d1f] dark:text-white tracking-tight">
-              Quản lý Đăng ký Ca dạy
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-xl leading-relaxed">
-              Cấu hình các khung giờ ca học, mở lịch rảnh tuần và chia sẻ liên kết đăng ký trực tuyến cho học sinh.
-            </p>
-          </div>
-
-          <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto sm:self-auto">
-            <Button
-              onClick={handleCopyLink}
-              className={clsx(
-                "rounded-full px-5 py-2.5 text-xs sm:text-sm font-semibold transition-all duration-300 ease-spring shadow-lg active:scale-95 hover:-translate-y-0.5",
-                copied
-                  ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-500/25"
-                  : "bg-[#0066cc] hover:bg-[#005bb5] text-white shadow-blue-500/25 hover:shadow-xl"
-              )}
-            >
-              {copied ? (
-                <>
-                  <Check className="h-4 w-4 mr-1.5 stroke-[3]" />
-                  <span>Đã sao chép link!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-4 w-4 mr-1.5 stroke-[2.2]" />
-                  <span>Sao chép link đăng ký</span>
-                </>
-              )}
-            </Button>
-
-            <a
-              href="/register-schedule"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center h-10 w-10 rounded-full border border-black/[0.06] dark:border-white/10 bg-white/80 dark:bg-white/5 backdrop-blur-md hover:bg-black/[0.04] dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 transition-all duration-300 shadow-sm active:scale-95 hover:-translate-y-0.5"
-              title="Mở xem giao diện học sinh trong tab mới"
-            >
-              <ExternalLink className="h-4 w-4" />
-            </a>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={fetchData}
-              className="rounded-full bg-white/80 dark:bg-white/5 backdrop-blur-md border-black/[0.06] dark:border-white/10 hover:bg-black/[0.04] dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 px-4 py-2 text-xs font-semibold shadow-sm hover:-translate-y-0.5 active:scale-95 transition-all duration-300 ease-spring"
-            >
-              <RefreshCw className="h-4 w-4 mr-1.5" />
-              <span>Làm mới</span>
-            </Button>
-          </div>
-        </div>
-      </div>
-
-
-
-      {/* Floating Alert Feedback */}
-      {message.text && (
-        <div
-          className={clsx(
-            "p-4 sm:p-5 rounded-[1.5rem] font-semibold text-sm flex items-center gap-3 shadow-md animate-slide-up transition-all",
-            message.type === "success"
-              ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
-              : "bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
-          )}
-        >
-          {message.type === "success" ? (
-            <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />
-          )}
-          <span className="flex-1">{message.text}</span>
-          <button
-            onClick={() => setMessage({ type: "", text: "" })}
-            className="p-1 hover:opacity-75 transition-opacity"
-          >
-            <X className="h-4 w-4" />
+      <nav aria-label="Quản lý đăng ký" className="grid grid-cols-3 gap-1 rounded-2xl border border-white/40 bg-slate-100/80 p-1 backdrop-blur-xl dark:border-white/10 dark:bg-white/5 sm:inline-grid sm:grid-cols-[repeat(3,minmax(8rem,1fr))]">
+        {WORKSPACES.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" aria-current={workspace === id ? "page" : undefined}
+            onClick={() => setWorkspace(id)}
+            className={clsx("flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 text-xs font-semibold transition-colors sm:px-4 sm:text-sm",
+              workspace === id ? "bg-white text-[#0066cc] shadow-sm dark:bg-[#2a2a2c] dark:text-blue-300"
+                : "text-slate-600 hover:bg-white/60 dark:text-slate-300 dark:hover:bg-white/10")}>
+            <Icon className="hidden size-4 sm:block" />{label}
           </button>
+        ))}
+      </nav>
+
+      {message.text && !proxyOpen && (
+        <div role={message.type === "error" ? "alert" : "status"} className={clsx(
+          "fixed inset-x-4 bottom-20 z-40 mx-auto flex max-w-lg items-center gap-3 rounded-2xl border p-3 text-sm shadow-lg lg:bottom-6",
+          message.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+            : "border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200",
+        )}>
+          <span className="flex-1">{message.text}</span>
+          <Button variant="ghost" size="icon" aria-label="Đóng thông báo" onClick={() => setMessage({ type: "", text: "" })}><X className="size-4" /></Button>
         </div>
       )}
 
-      {/* ─── 4. Shifts Management ─── */}
-      <div className="rounded-[2.5rem] bg-white/80 dark:bg-[#1d1d1f]/80 backdrop-blur-xl border border-black/5 dark:border-white/5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] p-6 sm:p-8">
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Clock className="h-5 w-5 text-[#0066cc]" />
-            <span>Quản lý Khung Ca học</span>
-          </h2>
-          <span className="text-xs font-semibold px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-            {shifts.length} ca hiện có
-          </span>
-        </div>
+      {workspace === "calendar" && (
+        <RegistrationCalendar shifts={shifts} schedules={availableSchedules} students={studentLimits}
+          registrations={registrationsByStudent} onRefresh={refreshCalendar}
+          filter={calendarStudent} onFilterChange={setCalendarStudent}
+          onOpenProxy={() => openProxy(calendarStudent)} onOpenSettings={() => setWorkspace("settings")} />
+      )}
 
-        <div className="space-y-4 max-w-3xl">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-            {shifts.map((shift) => (
-              <div
-                key={shift.id}
-                className="flex items-center justify-between bg-slate-50/80 dark:bg-slate-800/50 p-3.5 rounded-2xl border border-slate-200/60 dark:border-white/5 shadow-2xs hover:border-slate-300 dark:hover:border-white/10 transition-colors"
-              >
-                <div className="min-w-0 pr-2">
-                  <div className="font-bold text-slate-900 dark:text-white text-sm truncate">{shift.name}</div>
-                  <div className="text-xs font-mono font-semibold text-[#0066cc] dark:text-blue-400 mt-0.5">
-                    {shift.start_time.substring(0, 5)} – {shift.end_time.substring(0, 5)}
-                  </div>
-                </div>
-                <button
-                  onClick={() => handleDeleteShift(shift.id)}
-                  className="text-slate-400 hover:text-rose-600 p-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-colors"
-                  title="Xoá ca này"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {/* Add Shift Form */}
-          <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 items-stretch sm:items-center mt-4 pt-4 border-t border-slate-100 dark:border-white/5">
-            <input
-              type="text"
-              placeholder="Tên ca (VD: Ca sáng, Ca tối 1)"
-              value={newShift.name}
-              onChange={(e) => setNewShift({ ...newShift, name: e.target.value })}
-              className="w-full sm:flex-1 sm:min-w-[160px] px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
-            />
-            <div className="flex items-center gap-2">
-              <input
-                type="time"
-                value={newShift.start_time}
-                onChange={(e) => setNewShift({ ...newShift, start_time: e.target.value })}
-                className="flex-1 sm:w-28 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
-              />
-              <span className="text-slate-400 font-bold">-</span>
-              <input
-                type="time"
-                value={newShift.end_time}
-                onChange={(e) => setNewShift({ ...newShift, end_time: e.target.value })}
-                className="flex-1 sm:w-28 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
-              />
+      {workspace === "students" && (
+        <section aria-labelledby="registration-students" className={panelStyle}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="registration-students" className="text-xl font-bold tracking-tight">Học sinh</h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{totalRegisteredStudents}/{studentLimits.length} học sinh đã có lịch</p>
             </div>
-            <Button
-              onClick={handleAddShift}
-              size="sm"
-              className="rounded-xl bg-[#0066cc] hover:bg-[#0052a3] text-white w-full sm:w-auto shadow-sm"
-            >
-              <Plus className="h-4 w-4 mr-1" />
-              Thêm ca
-            </Button>
+            <Button variant="outline" onClick={() => openProxy()} disabled={!studentLimits.length}><Edit2 className="size-4" /> Đăng ký hộ</Button>
           </div>
-        </div>
-      </div>
-
-      {/* ─── 5. Availability Matrix ─── */}
-      <div className="rounded-[2.5rem] bg-white/80 dark:bg-[#1d1d1f]/80 backdrop-blur-xl border border-black/5 dark:border-white/5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] p-6 sm:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div>
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-              <Calendar className="h-5 w-5 text-indigo-600" />
-              <span>Cấu hình Lịch rảnh mở cho học sinh</span>
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Tích chọn các ca khả dụng để học sinh được đăng ký. Thiết lập xong hãy nhấn <strong>Lưu lịch mở</strong>.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {/* Quick Actions */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleSelectAllAvailability}
-              className="rounded-full text-xs font-semibold px-3.5 border-slate-200 dark:border-white/10"
-              title="Tích chọn mở toàn bộ ca"
-            >
-              Mở tất cả
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleClearAllAvailability}
-              className="rounded-full text-xs font-semibold px-3.5 border-slate-200 dark:border-white/10"
-              title="Bỏ chọn toàn bộ ca"
-            >
-              Đóng tất cả
-            </Button>
-            <Button
-              onClick={handleSaveAvailability}
-              disabled={saving}
-              className="rounded-full bg-[#0066cc] hover:bg-[#005bb5] text-white shadow-lg shadow-blue-500/20 px-5 text-xs font-bold"
-            >
-              {saving ? <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
-              Lưu lịch mở
-            </Button>
-          </div>
-        </div>
-
-        {shifts.length === 0 ? (
-          <p className="text-slate-500 text-center py-8 text-sm">Chưa có ca học nào. Vui lòng thêm ca học ở khối trên trước.</p>
-        ) : (
-          <div className="overflow-x-auto rounded-2xl border border-slate-100 dark:border-white/5">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-bold">
-                <tr>
-                  <th className="px-4 py-3.5 border-b border-slate-200 dark:border-white/5 w-32 sticky left-0 bg-slate-50 dark:bg-slate-800/90 backdrop-blur z-10 font-bold text-xs uppercase tracking-wider">
-                    Thứ \ Ca
-                  </th>
-                  {shifts.map((shift) => (
-                    <th key={shift.id} className="px-4 py-3.5 border-b border-slate-200 dark:border-white/5 text-center min-w-[130px]">
-                      <div className="font-bold text-slate-900 dark:text-white">{shift.name}</div>
-                      <div className="text-xs text-[#0066cc] dark:text-blue-400 font-mono font-semibold mt-0.5">
-                        {shift.start_time.substring(0, 5)} – {shift.end_time.substring(0, 5)}
-                      </div>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {DAYS.map((day) => (
-                  <tr key={day.value} className="border-b border-slate-100 dark:border-white/5 hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                    <td className="px-4 py-3.5 font-bold text-slate-800 dark:text-slate-200 sticky left-0 bg-white/90 dark:bg-[#1d1d1f]/90 backdrop-blur z-10 border-r border-slate-100 dark:border-white/5">
-                      {day.label}
-                    </td>
-                    {shifts.map((shift) => {
-                      const isAvailable = availableSchedules.some(
-                        (s) => s.day_of_week === day.value && s.shift_id === shift.id
-                      );
-                      return (
-                        <td key={shift.id} className="px-4 py-3.5 text-center">
-                          <label className="relative inline-flex items-center justify-center cursor-pointer p-2 group">
-                            <input
-                              type="checkbox"
-                              checked={isAvailable}
-                              onChange={() => toggleAvailability(day.value, shift.id)}
-                              className="sr-only peer"
-                            />
-                            <div className="w-7 h-7 border-2 border-slate-300 dark:border-slate-600 rounded-xl peer-checked:bg-[#0066cc] peer-checked:border-[#0066cc] flex items-center justify-center transition-all duration-200 shadow-2xs group-hover:scale-105 active:scale-95">
-                              <svg
-                                className={`w-4 h-4 text-white ${
-                                  isAvailable ? "opacity-100 scale-100" : "opacity-0 scale-50"
-                                } transition-all duration-200`}
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                              >
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                              </svg>
-                            </div>
-                          </label>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* ─── 6. Proxy Registration (Đăng ký hộ) ─── */}
-      <div className="rounded-[2.5rem] bg-white/80 dark:bg-[#1d1d1f]/80 backdrop-blur-xl border border-black/5 dark:border-white/5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] p-6 sm:p-8">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-          <div>
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-              <Edit2 className="h-5 w-5 text-[#0066cc]" />
-              <span>Đăng ký ca hộ cho Học sinh</span>
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Admin có thể chọn trực tiếp ca học thay cho học sinh khi phụ huynh/học sinh nhờ đặt lịch.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={applyingMonth}
-              onClick={handleApplyCurrentMonth}
-              className="rounded-full bg-gradient-to-r from-blue-50 to-indigo-50/70 hover:from-blue-100 hover:to-indigo-100 text-[#0066cc] dark:from-blue-950/40 dark:to-indigo-950/40 dark:text-blue-300 dark:hover:from-blue-900/60 dark:hover:to-indigo-900/60 border border-blue-200/80 dark:border-blue-500/30 text-xs font-bold px-4 py-2.5 shadow-sm active:scale-95 transition-all duration-300 ease-spring"
-              title="Đồng bộ toàn bộ lịch đăng ký hiện tại lên Google Calendar đến hết tháng này"
-            >
-              {applyingMonth ? (
-                <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" />
-              ) : (
-                <CalendarSync className="h-4 w-4 mr-1.5 text-[#0066cc] dark:text-blue-400" />
-              )}
-              <span>{applyingMonth ? "Đang áp dụng..." : "Áp dụng cho tháng này"}</span>
-            </Button>
-
-            <select
-              value={selectedProxyStudent}
-              onChange={(e) => setSelectedProxyStudent(e.target.value)}
-              className="w-full sm:w-auto px-4 py-2.5 border border-slate-200 dark:border-white/10 rounded-full bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 min-w-[260px] shadow-2xs"
-            >
-              <option value="">-- Chọn học sinh cần đăng ký hộ --</option>
-              {studentLimits.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.full_name} ({s.max_shifts} ca tối đa)
-                </option>
-              ))}
+          <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]">
+            <input type="search" aria-label="Tìm học sinh" placeholder="Tìm tên học sinh" value={studentSearchTerm}
+              onChange={(e) => setStudentSearchTerm(e.target.value)} className={fieldStyle} />
+            <select aria-label="Lọc theo trạng thái đăng ký" value={studentFilter} onChange={(e) => setStudentFilter(e.target.value as typeof studentFilter)} className={fieldStyle}>
+              <option value="all">Tất cả học sinh</option>
+              <option value="registered">Đã đăng ký</option>
+              <option value="unregistered">Chưa đăng ký</option>
             </select>
           </div>
-        </div>
+          {filteredStudents.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Không tìm thấy học sinh phù hợp.</p> : (
+            <ul className="mt-4 divide-y divide-slate-200 dark:divide-white/10">
+              {filteredStudents.map((student) => {
+                const regs = [...(registrationsByStudent[student.id] ?? [])].sort((a, b) =>
+                  a.day_of_week - b.day_of_week || (a.shift?.start_time ?? "").localeCompare(b.shift?.start_time ?? ""));
+                return (
+                  <li key={student.id} className="grid items-start gap-3 py-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <h3 className="font-semibold">{student.full_name}</h3>
+                        <span className="text-xs text-slate-600 dark:text-slate-400">{regs.length}/{student.max_shifts} ca</span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {regs.length ? regs.map((reg) => (
+                          <span key={reg.registration_id} className="rounded-full bg-blue-50 px-2.5 py-1 text-xs text-blue-800 dark:bg-blue-950/60 dark:text-blue-200">
+                            {DAYS.find((day) => day.value === reg.day_of_week)?.label} · {reg.shift?.start_time?.slice(0, 5)}–{reg.shift?.end_time?.slice(0, 5)}
+                          </span>
+                        )) : <span className="text-sm text-slate-500 dark:text-slate-400">Chưa có lịch</span>}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <form className="flex items-center gap-1" onSubmit={(event) => {
+                        event.preventDefault();
+                        const value = Number(new FormData(event.currentTarget).get("limit"));
+                        if (value !== student.max_shifts) void handleUpdateStudentLimit(student.id, value);
+                      }}>
+                        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                          Tối đa
+                          <input key={student.max_shifts} name="limit" type="number" min="0" required defaultValue={student.max_shifts}
+                            aria-label={`Số ca tối đa của ${student.full_name}`} className="h-9 w-16 rounded-xl border border-slate-200 bg-white px-2 text-sm dark:border-white/10 dark:bg-[#1d1d1f]" />
+                        </label>
+                        <Button variant="ghost" size="sm" type="submit" aria-label={`Lưu giới hạn ca của ${student.full_name}`}>Lưu</Button>
+                      </form>
+                      {regs.length > 0 && (
+                        <Button variant="ghost" size="sm" onClick={() => { setCalendarStudent(student.id); setWorkspace("calendar"); }}>Xem lịch</Button>
+                      )}
+                      <Button variant="outline" size="sm" onClick={() => openProxy(student.id)}>Đăng ký hộ</Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
 
-        {selectedProxyStudent ? (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-blue-50/50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30">
-              <div className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                Đang chọn ca cho:{" "}
-                <span className="font-bold text-slate-900 dark:text-white">
-                  {studentLimits.find((s) => s.id === selectedProxyStudent)?.full_name}
-                </span>{" "}
-                • Đã chọn:{" "}
-                <span className="text-[#0066cc] dark:text-blue-400 font-extrabold text-base">
-                  {proxySelections.length}
-                </span>{" "}
-                / {studentLimits.find((s) => s.id === selectedProxyStudent)?.max_shifts ?? 0} ca
-              </div>
-              <Button
-                onClick={handleSaveProxy}
-                disabled={proxySaving}
-                className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-6 shadow-md shadow-emerald-500/20"
-              >
-                {proxySaving ? <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
-                Lưu đăng ký hộ
-              </Button>
+      {workspace === "settings" && (
+        <div className="space-y-5">
+          <div className={panelStyle}>
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
+                <Clock className="h-5 w-5 text-[#0066cc]" />
+                <span>Khung giờ ca học</span>
+              </h2>
+              <span className="text-xs font-semibold px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                {shifts.length} ca hiện có
+              </span>
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-slate-100 dark:border-white/5">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-bold">
-                  <tr>
-                    <th className="px-4 py-3.5 border-b border-slate-200 dark:border-white/5 w-32 sticky left-0 bg-slate-50 dark:bg-slate-800/90 backdrop-blur z-10 font-bold text-xs uppercase tracking-wider">
-                      Thứ \ Ca
-                    </th>
-                    {shifts.map((shift) => (
-                      <th key={shift.id} className="px-4 py-3.5 border-b border-slate-200 dark:border-white/5 text-center min-w-[130px]">
-                        <div className="font-bold">{shift.name}</div>
-                        <div className="text-xs text-slate-400 font-normal">
-                          {shift.start_time.substring(0, 5)} - {shift.end_time.substring(0, 5)}
-                        </div>
+            <div className="space-y-4 max-w-3xl">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {shifts.map((shift) => (
+                  <div
+                    key={shift.id}
+                    className="flex items-center justify-between bg-slate-50/80 dark:bg-slate-800/50 p-3.5 rounded-2xl border border-slate-200/60 dark:border-white/5 shadow-2xs hover:border-slate-300 dark:hover:border-white/10 transition-colors"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <div className="font-bold text-slate-900 dark:text-white text-sm truncate">{shift.name}</div>
+                      <div className="text-xs font-mono font-semibold text-[#0066cc] dark:text-blue-400 mt-0.5">
+                        {shift.start_time.substring(0, 5)} – {shift.end_time.substring(0, 5)}
+                      </div>
+                    </div>
+                    <button
+                      disabled={availabilityDirty || saving} onClick={() => handleDeleteShift(shift.id)}
+                      className="text-slate-400 hover:text-rose-600 p-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-colors"
+                      title="Xoá ca này"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Add Shift Form */}
+              <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 items-stretch sm:items-center mt-4 pt-4 border-t border-slate-100 dark:border-white/5">
+                <input
+                  type="text"
+                  aria-label="Tên ca" placeholder="Tên ca, ví dụ Ca sáng"
+                  value={newShift.name}
+                  onChange={(e) => setNewShift({ ...newShift, name: e.target.value })}
+                  className="w-full sm:flex-1 sm:min-w-[160px] px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
+                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="time"
+                    aria-label="Giờ bắt đầu" value={newShift.start_time}
+                    onChange={(e) => setNewShift({ ...newShift, start_time: e.target.value })}
+                    className="flex-1 sm:w-28 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
+                  />
+                  <span className="text-slate-400 font-bold">-</span>
+                  <input
+                    type="time"
+                    aria-label="Giờ kết thúc" value={newShift.end_time}
+                    onChange={(e) => setNewShift({ ...newShift, end_time: e.target.value })}
+                    className="flex-1 sm:w-28 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
+                  />
+                </div>
+                <Button
+                  disabled={availabilityDirty || saving} onClick={handleAddShift}
+                  size="sm"
+                  className="rounded-xl bg-[#0066cc] hover:bg-[#0052a3] text-white w-full sm:w-auto shadow-sm"
+                >
+                  <Plus className="h-4 w-4 mr-1" />
+                  Thêm ca
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div className={panelStyle}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
+                  <Calendar className="h-5 w-5 text-indigo-600" />
+                  <span>Lịch mở đăng ký</span>
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                  Chọn những ngày và khung giờ học sinh được đăng ký.
+                </p>
+                {availabilityDirty && <p role="status" className="mt-1 text-sm text-amber-700 dark:text-amber-300">Lưu hoặc bỏ thay đổi lịch mở trước khi sửa khung giờ.</p>}
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {availabilityDirty && <Button variant="ghost" disabled={saving} onClick={() => setAvailabilityDraft(null)}>Bỏ thay đổi</Button>}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={saving || !shifts.length} onClick={handleSelectAllAvailability}
+                  className="rounded-full text-xs font-semibold px-3.5 border-slate-200 dark:border-white/10"
+                  title="Tích chọn mở toàn bộ ca"
+                >
+                  Chọn tất cả
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={saving || !editedAvailability.length} onClick={handleClearAllAvailability}
+                  className="rounded-full text-xs font-semibold px-3.5 border-slate-200 dark:border-white/10"
+                  title="Bỏ chọn toàn bộ ca"
+                >
+                  Bỏ chọn tất cả
+                </Button>
+                <Button
+                  onClick={handleSaveAvailability}
+                  disabled={saving || !availabilityDirty}
+                  className="rounded-full bg-[#0066cc] hover:bg-[#005bb5] text-white shadow-lg shadow-blue-500/20 px-5 text-xs font-bold"
+                >
+                  {saving ? <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
+                  Lưu lịch mở
+                </Button>
+              </div>
+            </div>
+
+            {shifts.length === 0 ? (
+              <p className="text-slate-500 text-center py-8 text-sm">Chưa có ca học nào. Vui lòng thêm ca học ở khối trên trước.</p>
+            ) : (
+              <div tabIndex={0} aria-label="Bảng ca mở cuộn ngang" className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-white/10">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-bold">
+                    <tr>
+                      <th className="px-4 py-3.5 border-b border-slate-200 dark:border-white/5 w-32 sticky left-0 bg-slate-50 dark:bg-slate-800/90 backdrop-blur z-10 font-bold text-xs uppercase tracking-wider">
+                        Thứ \ Ca
                       </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {DAYS.map((day) => (
-                    <tr key={day.value} className="border-b border-slate-100 dark:border-white/5 hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition">
-                      <td className="px-4 py-3.5 font-bold text-slate-800 dark:text-slate-200 sticky left-0 bg-white/90 dark:bg-[#1d1d1f]/90 backdrop-blur z-10 border-r border-slate-100 dark:border-white/5">
-                        {day.label}
-                      </td>
-                      {shifts.map((shift) => {
-                        const availableSchedule = availableSchedules.find(
-                          (s) => s.day_of_week === day.value && s.shift_id === shift.id
-                        );
-                        if (!availableSchedule) {
-                          return <td key={shift.id} className="px-4 py-3 text-center text-slate-300 dark:text-slate-600">-</td>;
-                        }
-
-                        let isLockedByOther = false;
-                        for (const [studentId, regs] of Object.entries(registrationsByStudent)) {
-                          if (
-                            studentId !== selectedProxyStudent &&
-                            regs.some((r) => r.available_schedule_id === availableSchedule.id)
-                          ) {
-                            isLockedByOther = true;
-                            break;
-                          }
-                        }
-
-                        const isSelected = proxySelections.includes(availableSchedule.id);
-
-                        return (
-                          <td key={shift.id} className="px-4 py-3 text-center">
-                            {isLockedByOther ? (
-                              <div
-                                className="mx-auto w-7 h-7 rounded-xl bg-slate-200 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 flex items-center justify-center cursor-not-allowed"
-                                title="Đã có học sinh khác đăng ký"
-                              >
-                                <svg className="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                                  />
-                                </svg>
-                              </div>
-                            ) : (
+                      {shifts.map((shift) => (
+                        <th key={shift.id} className="px-4 py-3.5 border-b border-slate-200 dark:border-white/5 text-center min-w-[130px]">
+                          <div className="font-bold text-slate-900 dark:text-white">{shift.name}</div>
+                          <div className="text-xs text-[#0066cc] dark:text-blue-400 font-mono font-semibold mt-0.5">
+                            {shift.start_time.substring(0, 5)} – {shift.end_time.substring(0, 5)}
+                          </div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {DAYS.map((day) => (
+                      <tr key={day.value} className="border-b border-slate-100 dark:border-white/5 hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
+                        <td className="px-4 py-3.5 font-bold text-slate-800 dark:text-slate-200 sticky left-0 bg-white/90 dark:bg-[#1d1d1f]/90 backdrop-blur z-10 border-r border-slate-100 dark:border-white/5">
+                          {day.label}
+                        </td>
+                        {shifts.map((shift) => {
+                          const isAvailable = editedAvailability.some(
+                            (s) => s.day_of_week === day.value && s.shift_id === shift.id
+                          );
+                          return (
+                            <td key={shift.id} className="px-4 py-3.5 text-center">
                               <label className="relative inline-flex items-center justify-center cursor-pointer p-2 group">
                                 <input
                                   type="checkbox"
-                                  checked={isSelected}
-                                  onChange={() => toggleProxySelection(availableSchedule.id)}
+                                  checked={isAvailable}
+                                  disabled={saving}
+                                  aria-label={`Mở ${shift.name}, ${day.label}`}
+                                  onChange={() => toggleAvailability(day.value, shift.id)}
                                   className="sr-only peer"
                                 />
-                                <div className="w-7 h-7 border-2 border-slate-300 dark:border-slate-600 rounded-xl peer-checked:bg-emerald-600 peer-checked:border-emerald-600 flex items-center justify-center transition-all duration-200 group-hover:scale-105 active:scale-95 shadow-2xs">
+                                <div className="w-7 h-7 border-2 border-slate-300 dark:border-slate-600 rounded-xl peer-checked:bg-[#0066cc] peer-checked:border-[#0066cc] flex items-center justify-center transition-all duration-200 shadow-2xs group-hover:scale-105 active:scale-95">
                                   <svg
                                     className={`w-4 h-4 text-white ${
-                                      isSelected ? "opacity-100 scale-100" : "opacity-0 scale-50"
+                                      isAvailable ? "opacity-100 scale-100" : "opacity-0 scale-50"
                                     } transition-all duration-200`}
                                     fill="none"
                                     viewBox="0 0 24 24"
@@ -797,216 +720,101 @@ export default function TeachingSchedulePage() {
                                   </svg>
                                 </div>
                               </label>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ) : (
-          <p className="text-slate-500 text-center py-8 text-sm italic">
-            Vui lòng chọn một học sinh ở mục trên để bắt đầu đăng ký ca hộ.
-          </p>
-        )}
-      </div>
-
-      {/* ─── 7. Students Limits & Registrations ─── */}
-      <div className="rounded-[2.5rem] bg-white/80 dark:bg-[#1d1d1f]/80 backdrop-blur-xl border border-black/5 dark:border-white/5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] p-6 sm:p-8">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-          <div>
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-              <Users className="h-5 w-5 text-[#0066cc]" />
-              <span>Cấu hình Giới hạn Ca & Danh sách Đã đăng ký</span>
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Phân quyền số ca tối đa được chọn cho từng học sinh và theo dõi các ca đã chốt.
-            </p>
-          </div>
-
-          {/* Search & Filter Bar */}
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="relative">
-              <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Tìm tên học sinh..."
-                value={studentSearchTerm}
-                onChange={(e) => setStudentSearchTerm(e.target.value)}
-                className="pl-9 pr-3.5 py-2 rounded-full border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 w-48 sm:w-56"
-              />
-              {studentSearchTerm && (
-                <button
-                  onClick={() => setStudentSearchTerm("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-
-            <div className="inline-flex p-1 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
-              <button
-                onClick={() => setStudentFilter("all")}
-                className={clsx(
-                  "px-3 py-1 rounded-full transition-colors",
-                  studentFilter === "all"
-                    ? "bg-white dark:bg-[#2c2c30] text-[#0066cc] dark:text-blue-400 shadow-xs"
-                    : "text-slate-500 hover:text-slate-800 dark:hover:text-white"
-                )}
-              >
-                Tất cả ({studentLimits.length})
-              </button>
-              <button
-                onClick={() => setStudentFilter("registered")}
-                className={clsx(
-                  "px-3 py-1 rounded-full transition-colors",
-                  studentFilter === "registered"
-                    ? "bg-white dark:bg-[#2c2c30] text-[#0066cc] dark:text-blue-400 shadow-xs"
-                    : "text-slate-500 hover:text-slate-800 dark:hover:text-white"
-                )}
-              >
-                Đã chọn ({totalRegisteredStudents})
-              </button>
-              <button
-                onClick={() => setStudentFilter("unregistered")}
-                className={clsx(
-                  "px-3 py-1 rounded-full transition-colors",
-                  studentFilter === "unregistered"
-                    ? "bg-white dark:bg-[#2c2c30] text-[#0066cc] dark:text-blue-400 shadow-xs"
-                    : "text-slate-500 hover:text-slate-800 dark:hover:text-white"
-                )}
-              >
-                Chưa chọn ({studentLimits.length - totalRegisteredStudents})
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {filteredStudents.length === 0 ? (
-          <p className="text-slate-500 text-center py-8 text-sm italic">
-            Không tìm thấy học sinh nào phù hợp với bộ lọc.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
-            {filteredStudents.map((student) => {
-              const regs = (registrationsByStudent[student.id] || []).sort((a, b) => {
-                if (a.day_of_week !== b.day_of_week) return a.day_of_week - b.day_of_week;
-                return (a.shift?.start_time || "").localeCompare(b.shift?.start_time || "");
-              });
-              const isLimitReached = regs.length >= student.max_shifts && student.max_shifts > 0;
-              return (
-                <div
-                  key={student.id}
-                  className="bg-slate-50/80 dark:bg-slate-800/40 rounded-[1.75rem] border border-slate-200/80 dark:border-white/5 p-5 flex flex-col justify-between space-y-4 hover:border-slate-300 dark:hover:border-white/10 transition-colors shadow-2xs"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/50 dark:border-white/5">
-                    <div className="font-bold text-slate-900 dark:text-white text-base flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-[#0066cc] to-[#2563eb] text-white flex items-center justify-center font-bold text-base shrink-0 shadow-md shadow-blue-500/20">
-                        {student.full_name.charAt(0).toUpperCase()}
-                      </div>
-                      <div className="min-w-0">
-                        <span className="truncate block">{student.full_name}</span>
-                        <span className="text-[11px] text-slate-400 font-normal">Học sinh</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 self-end sm:self-auto bg-white dark:bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-200 dark:border-white/5 shadow-2xs">
-                      <span className="text-xs font-semibold text-slate-500">Số ca tối đa:</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={student.max_shifts}
-                        onChange={(e) => {
-                          const newLimits = studentLimits.map((s) =>
-                            s.id === student.id ? { ...s, max_shifts: Number(e.target.value) } : s
-                          );
-                          setStudentLimits(newLimits);
-                        }}
-                        onBlur={(e) => handleUpdateStudentLimit(student.id, Number(e.target.value))}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            (e.target as HTMLInputElement).blur();
-                          }
-                        }}
-                        className="w-14 px-2 py-0.5 text-center font-extrabold border border-slate-300 dark:border-slate-600 rounded-lg bg-slate-50 dark:bg-slate-700 text-xs text-[#0066cc] dark:text-blue-400 outline-none focus:ring-2 focus:ring-blue-500"
-                        title="Thay đổi sẽ tự động lưu khi ấn Enter hoặc bấm ra ngoài"
-                      />
-                    </div>
-                  </div>
-
-                  {regs.length > 0 ? (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2">
-                          <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                            Đã đăng ký ({regs.length}/{student.max_shifts} ca)
-                          </p>
-                          {isLimitReached && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                              Đủ ca
-                            </span>
-                          )}
-                        </div>
-                        <button
-                          onClick={() => handleResetRegistration(student.id, student.full_name)}
-                          className="text-xs flex items-center gap-1 text-rose-600 dark:text-rose-400 font-semibold bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 px-2.5 py-1 rounded-full transition border border-rose-100 dark:border-rose-900/30"
-                          title="Xóa tất cả các ca đã đăng ký của học sinh này"
-                        >
-                          <RefreshCw className="h-3 w-3" />
-                          <span>Reset lịch</span>
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {regs.map((reg) => {
-                          const dayLabel = DAYS.find((d) => d.value === reg.day_of_week)?.label;
-                          const startTime = reg.shift?.start_time ? reg.shift.start_time.substring(0, 5) : "";
-                          const endTime = reg.shift?.end_time ? reg.shift.end_time.substring(0, 5) : "";
-                          return (
-                            <div
-                              key={reg.registration_id}
-                              className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-[#1d1d1f] border border-slate-200/80 dark:border-white/10 shadow-2xs gap-2"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-extrabold px-2.5 py-0.5 rounded-md bg-gradient-to-r from-[#0066cc] to-[#0052a3] text-white text-[11px] shrink-0">
-                                  {dayLabel}
-                                </span>
-                                {reg.shift?.name && (
-                                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
-                                    {reg.shift.name}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-1 text-[11px] font-bold text-[#0066cc] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded-lg border border-blue-100/80 dark:border-blue-900/40 font-mono shrink-0">
-                                <Clock className="w-3 h-3 text-blue-500" />
-                                <span>
-                                  {startTime} – {endTime}
-                                </span>
-                              </div>
-                            </div>
+                            </td>
                           );
                         })}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between py-1">
-                      <p className="text-xs text-slate-400 italic">Chưa đăng ký ca nào.</p>
-                      <button
-                        onClick={() => setSelectedProxyStudent(student.id)}
-                        className="text-xs text-[#0066cc] dark:text-blue-400 font-semibold hover:underline"
-                      >
-                        + Đăng ký hộ
-                      </button>
-                    </div>
-                  )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <section className={panelStyle} aria-labelledby="registration-google">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 id="registration-google" className="text-lg font-semibold">Google Calendar</h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Đồng bộ toàn bộ lịch đã đăng ký cho tháng hiện tại.</p>
+              </div>
+              <Button variant="outline" onClick={handleApplyCurrentMonth} loading={applyingMonth} disabled={!totalRegisteredSlots}>
+                <CalendarSync className="size-4" /> Đồng bộ tháng này
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      <dialog ref={proxyDialog} onCancel={(e) => { e.preventDefault(); closeProxy(); }} aria-labelledby="proxy-title"
+        className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-[2rem] bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-black/45 dark:bg-[#1d1d1f] dark:text-white">
+        {proxyOpen && (
+          <div className="flex max-h-[90dvh] flex-col">
+            <header className="border-b border-slate-200 px-4 py-4 dark:border-white/10 sm:px-6">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 id="proxy-title" className="text-xl font-bold">Đăng ký hộ</h2>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Chọn toàn bộ ca hằng tuần cho một học sinh trong một lần lưu.</p>
                 </div>
-              );
-            })}
+                <Button variant="ghost" size="icon" onClick={closeProxy} disabled={proxySaving} aria-label="Đóng đăng ký hộ"><X className="size-5" /></Button>
+              </div>
+              <label className="mt-3 block text-sm font-medium">
+                Học sinh
+                <select value={selectedProxyStudent} disabled={proxySaving} onChange={(e) => changeProxyStudent(e.target.value)} className={fieldStyle + " mt-1 w-full"}>
+                  <option value="">Chọn học sinh</option>
+                  {studentLimits.map((student) => <option key={student.id} value={student.id}>{student.full_name}</option>)}
+                </select>
+              </label>
+            </header>
+
+            <div className="min-h-0 space-y-3 overflow-y-auto p-4 sm:px-6">
+              {selectedProxyStudent && !availableSchedules.length && <p className="text-sm text-slate-500">Chưa có ca nào được mở.</p>}
+              {selectedProxyStudent && DAYS.map((day) => {
+                const daySlots = availableSchedules.filter((slot) => slot.day_of_week === day.value);
+                if (!daySlots.length) return null;
+                return (
+                  <fieldset key={day.value} disabled={proxySaving} className="rounded-2xl border border-slate-200 px-3 pb-3 dark:border-white/10">
+                    <legend className="px-1 text-sm font-semibold">{day.label}</legend>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {daySlots.map((slot) => {
+                        const shift = shifts.find((item) => item.id === slot.shift_id);
+                        if (!shift) return null;
+                        const owner = slotOwners.get(slot.id);
+                        const occupied = owner && owner !== selectedProxyStudent;
+                        return (
+                          <label key={slot.id} className={clsx("flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2 text-sm",
+                            occupied ? "border-transparent bg-slate-50 text-slate-500 dark:bg-white/5 dark:text-slate-400"
+                              : "cursor-pointer border-slate-200 has-[:checked]:border-blue-300 has-[:checked]:bg-blue-50 dark:border-white/10 dark:has-[:checked]:bg-blue-950/50")}>
+                            <input type="checkbox" className="size-4 accent-[#0066cc]" disabled={Boolean(occupied)}
+                              checked={proxySelections.includes(slot.id)} onChange={() => toggleProxySelection(slot.id)} />
+                            <span className="min-w-0">
+                              <span className="block font-medium">{shift.name} · {shift.start_time.slice(0, 5)}–{shift.end_time.slice(0, 5)}</span>
+                              {occupied && <span className="text-xs">Đã có học sinh</span>}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                );
+              })}
+            </div>
+
+            <footer className="space-y-2 border-t border-slate-200 p-4 dark:border-white/10 sm:px-6">
+              {proxyError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{proxyError}</p>}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm text-slate-600 dark:text-slate-400">{proxyStudent ? `${proxySelections.length}/${proxyStudent.max_shifts} ca đã chọn` : "Chưa chọn học sinh"}</span>
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" onClick={closeProxy} disabled={proxySaving}>Hủy</Button>
+                  <Button variant="brand" loading={proxySaving} onClick={handleSaveProxy} disabled={!proxyStudent || !proxyDirty || proxySelections.length > proxyStudent.max_shifts}>Lưu đăng ký</Button>
+                </div>
+              </div>
+              {proxyStudent && proxyOriginal.length > 0 && (
+                <button type="button" disabled={proxySaving} onClick={() => handleResetRegistration(proxyStudent.id, proxyStudent.full_name)}
+                  className="min-h-9 rounded-xl px-1 text-sm text-rose-700 hover:underline disabled:opacity-50 dark:text-rose-300">Xóa toàn bộ lịch của học sinh</button>
+              )}
+            </footer>
           </div>
         )}
-      </div>
+      </dialog>
     </div>
   );
 }

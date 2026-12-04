@@ -120,6 +120,7 @@ export async function fetchAssignmentsWithHistory(studentId: string, studentName
       durationMinutes: row.duration_minutes,
       totalScore: row.total_score,
       isHidden: row.is_hidden,
+      hideScore: row.hide_score ?? false,
       status: latestSubmission ? "completed" : "not_started",
       latestSubmission,
       type: parseAssignmentType(row),
@@ -221,6 +222,7 @@ export async function createAssignment(assignment: {
   durationMinutes?: number;
   totalScore: number;
   hideScore?: boolean;
+  isHidden?: boolean;
   pointRanges?: Array<{ fromQuestion: number; toQuestion: number; totalPoints: number }>;
   assignedIds?: string[];
   type?: "ASSIGNMENT" | "QUIZ";
@@ -237,6 +239,7 @@ export async function createAssignment(assignment: {
     duration_minutes: assignment.durationMinutes,
     total_score: assignment.totalScore,
     hide_score: assignment.hideScore ?? false,
+    is_hidden: assignment.isHidden === true,
     point_ranges: assignment.pointRanges ?? null,
   };
 
@@ -262,6 +265,7 @@ export async function createAssignment(assignment: {
       duration_minutes: assignment.durationMinutes,
       total_score: assignment.totalScore,
       hide_score: assignment.hideScore ?? false,
+      is_hidden: assignment.isHidden === true,
       point_ranges: Object.keys(fallbackPointRanges).length > 0 ? fallbackPointRanges : null,
     };
     res = await supabase.from("assignments").insert(fallbackPayload).select().single();

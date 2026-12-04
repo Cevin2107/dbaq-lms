@@ -13,25 +13,25 @@ export async function GET() {
   try {
     const supabase = createSupabaseAdmin();
 
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = now.getMonth() + 1;
+    const now = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const year = now.getUTCFullYear();
+    const month = now.getUTCMonth() + 1;
     const startDate = `${year}-${String(month).padStart(2, "0")}-01`;
-    const lastDay = new Date(year, month, 0).getDate();
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
     const endDate = `${year}-${String(month).padStart(2, "0")}-${lastDay}`;
 
     // Calculate current week Monday and Sunday to ensure weekly schedule days across month boundaries are loaded
-    const currentDay = now.getDay();
+    const currentDay = now.getUTCDay();
     const currentMondayDiff = currentDay === 0 ? -6 : 1 - currentDay;
     const mondayDate = new Date(now);
-    mondayDate.setDate(now.getDate() + currentMondayDiff);
+    mondayDate.setUTCDate(now.getUTCDate() + currentMondayDiff);
     const sundayDate = new Date(mondayDate);
-    sundayDate.setDate(mondayDate.getDate() + 6);
+    sundayDate.setUTCDate(mondayDate.getUTCDate() + 6);
 
     const formatIso = (d: Date) => {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, "0");
-      const day = String(d.getDate()).padStart(2, "0");
+      const y = d.getUTCFullYear();
+      const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+      const day = String(d.getUTCDate()).padStart(2, "0");
       return `${y}-${m}-${day}`;
     };
 

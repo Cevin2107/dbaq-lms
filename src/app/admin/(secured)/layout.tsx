@@ -1,7 +1,7 @@
 import { checkAdminAuth } from "@/lib/adminAuth";
 import { redirect } from "next/navigation";
 import { AdminSidebar } from "@/features/admin/components/AdminSidebar";
-import { Footer } from "@/components/Footer";
+import { AdminFooter, AdminWorkspaceHeader } from "@/features/admin/components/AdminChrome";
 
 export const dynamic = "force-dynamic";
 
@@ -23,13 +23,14 @@ export default async function AdminLayout({
       </div>
 
       <AdminSidebar />
-      <main className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden p-0 sm:p-3 lg:p-4">
-        <div className="admin-content-scroll relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-none border-0 bg-white/85 shadow-none backdrop-blur-2xl transform-gpu dark:bg-[#18181b]/90 sm:rounded-[2rem] sm:border sm:border-white/80 sm:shadow-[0_16px_50px_rgba(0,0,0,0.04)] sm:dark:border-white/10 sm:dark:shadow-[0_24px_60px_rgba(0,0,0,0.7)] lg:rounded-[2.5rem]">
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden p-0 sm:p-3 lg:p-4">
+        <div className="admin-content-scroll relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-[#f5f5f7] dark:bg-[#121214] sm:rounded-[2rem] sm:border sm:border-white/80 sm:shadow-sm sm:dark:border-white/10">
           <div className="admin-content-flow flex min-h-full flex-1 flex-col justify-between pb-0">
             <div className="min-w-0 flex-1">
+              <AdminWorkspaceHeader />
               {children}
             </div>
-            <Footer variant="admin" className="mt-8 rounded-b-[1.5rem] sm:rounded-b-[2rem] lg:rounded-b-[2.5rem]" />
+            <AdminFooter inWorkspace />
           </div>
         </div>
       </main>

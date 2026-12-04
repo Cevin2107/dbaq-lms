@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
-import { X, BookOpen, Clock, Users, Target, EyeOff } from "lucide-react";
+import { X, BookOpen, Clock, Target, EyeOff } from "lucide-react";
 import Toast from "@/components/Toast";
 
 const SUBJECT_OPTIONS = ["Toán học", "Vật lý", "Hóa học", "Ngữ văn", "Tiếng Anh", "Lịch sử", "Địa lý", "Sinh học", "Tin học", "GDCD"];
@@ -34,29 +34,9 @@ export function CreateAssignmentModal({ isOpen, onClose }: CreateAssignmentModal
   const [hideScore, setHideScore] = useState(false);
 
   // Assignment / Students
-  const [students, setStudents] = useState<Array<{ id: string; full_name: string }>>([]);
-  const [assignedIds, setAssignedIds] = useState<string[]>([]);
-  const [loadingStudents, setLoadingStudents] = useState(false);
-
   useEffect(() => {
     setMounted(true);
   }, []);
-
-  useEffect(() => {
-    if (isOpen) {
-      setLoadingStudents(true);
-      fetch("/api/admin/students")
-        .then(r => r.json())
-        .then(d => {
-          if (d.students) {
-            setStudents(d.students);
-            setAssignedIds(d.students.map((s: any) => s.id));
-          }
-        })
-        .catch(() => {})
-        .finally(() => setLoadingStudents(false));
-    }
-  }, [isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,7 +68,7 @@ export function CreateAssignmentModal({ isOpen, onClose }: CreateAssignmentModal
           durationMinutes: durationMinutes ? parseInt(durationMinutes) : undefined,
           totalScore: parseFloat(totalScore) || 10,
           hideScore,
-          assignedIds,
+          isHidden: true,
           type: "ASSIGNMENT",
         }),
       });
@@ -96,7 +76,7 @@ export function CreateAssignmentModal({ isOpen, onClose }: CreateAssignmentModal
       if (res.ok) {
         const data = await res.json();
         // Keep loading=true so button displays loading spinner until navigation finishes
-        router.push(`/admin/assignments/${data.id}`);
+        router.push(`/admin/assignments/${data.id}?tab=questions`);
       } else {
         const err = await res.json().catch(() => ({}));
         setToast({ message: err.error || "Lỗi tạo bài tập", type: "error" });
@@ -278,59 +258,7 @@ export function CreateAssignmentModal({ isOpen, onClose }: CreateAssignmentModal
             </label>
           </div>
 
-          {/* Giao bài cho Học sinh */}
-          <div className="rounded-[1.5rem] border border-black/5 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.04] p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-200">
-                <Users className="h-4 w-4 text-[#0066cc]" />
-                Giao bài cho Học sinh
-              </div>
-              {students.length > 0 && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAssignedIds(students.map(s => s.id))}
-                    className="text-xs text-[#0066cc] hover:underline font-semibold"
-                  >
-                    Chọn tất cả
-                  </button>
-                  <span className="text-slate-300 dark:text-slate-600">|</span>
-                  <button
-                    type="button"
-                    onClick={() => setAssignedIds([])}
-                    className="text-xs text-slate-500 dark:text-slate-400 hover:underline font-semibold"
-                  >
-                    Bỏ chọn
-                  </button>
-                </div>
-              )}
-            </div>
-            {loadingStudents ? (
-              <div className="text-xs text-slate-400 text-center py-4">Đang tải danh sách học sinh...</div>
-            ) : students.length === 0 ? (
-              <div className="text-xs text-slate-400 text-center py-4">Chưa có học sinh nào trong hệ thống</div>
-            ) : (
-              <div className="max-h-36 overflow-y-auto space-y-1.5 scrollbar-hide">
-                {students.map(s => (
-                  <label key={s.id} className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/50 dark:border-white/10 cursor-pointer hover:border-[#0066cc]/30 dark:hover:border-white/20 transition-all">
-                    <input
-                      type="checkbox"
-                      checked={assignedIds.includes(s.id)}
-                      onChange={e => {
-                        if (e.target.checked) setAssignedIds(prev => [...prev, s.id]);
-                        else setAssignedIds(prev => prev.filter(id => id !== s.id));
-                      }}
-                      className="h-4 w-4 rounded border-slate-300 text-[#0066cc] focus:ring-[#0066cc] cursor-pointer"
-                    />
-                    <span className="text-sm text-slate-800 dark:text-slate-200 font-medium">{s.full_name}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Đã chọn {assignedIds.length}/{students.length} học sinh
-            </p>
-          </div>
+          <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">Bài được lưu ở trạng thái ẩn. Bạn sẽ chọn học sinh ở bước Giao bài.</p>
         </form>
 
         {/* Footer */}
@@ -358,7 +286,7 @@ export function CreateAssignmentModal({ isOpen, onClose }: CreateAssignmentModal
             ) : (
               <BookOpen className="h-3.5 w-3.5" />
             )}
-            {loading ? "Đang tạo bài tập..." : "Tạo bài tập"}
+            {loading ? "Đang tạo bài tập..." : "Lưu và soạn câu hỏi"}
           </button>
         </div>
       </div>

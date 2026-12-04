@@ -1,5 +1,7 @@
 "use client";
 
+import DatabaseSizeCard from "@/components/DatabaseSizeCard";
+import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -134,80 +136,36 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="container-custom admin-page min-w-0 space-y-5 py-5 pb-20 animate-fade-in sm:space-y-6 sm:py-7 md:space-y-8 md:py-8 lg:pb-8">
-      {/* Header Tile Glassmorphic with Aura Glow */}
-      <div className="relative overflow-hidden rounded-[1.75rem] border border-white/80 bg-gradient-to-br from-white/95 via-sky-50/50 to-blue-50/30 p-5 shadow-[0_8px_32px_rgba(0,102,204,0.08)] backdrop-blur-2xl dark:border-white/10 dark:from-[#18181b]/95 dark:via-[#18181b]/80 dark:to-blue-950/20 sm:rounded-[2rem] sm:p-8 md:p-10">
-        <div className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-blue-500/10 blur-3xl dark:bg-blue-600/15" />
-        <div className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-indigo-500/10 blur-3xl dark:bg-indigo-600/10" />
+    <div className={adminPageStyle}>
+      <AdminPageHeader title="Cài đặt" description="Quản lý mật khẩu và thiết bị đăng nhập của tài khoản quản trị." />
 
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-500/10 dark:bg-blue-500/20 text-[#0066cc] dark:text-blue-400 text-xs font-semibold border border-blue-500/20">
-              <Settings className="w-3.5 h-3.5" />
-              <span>Cấu hình Hệ thống & Bảo mật Admin</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-black text-slate-900 dark:text-white tracking-[-0.03em]">
-              Cài đặt Hệ thống
-            </h1>
-            <p className="text-[15px] font-medium text-slate-500 dark:text-slate-400 max-w-xl">
-              Quản lý mật khẩu quản trị viên, chứng thực thiết bị sinh trắc học Passkey và các thiết lập an toàn.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid min-w-0 grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-3 lg:gap-8">
-        {/* Left Sidebar Info Cards */}
-        <div className="lg:col-span-1 space-y-5">
-          <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.04)] p-6 space-y-4">
-            <div className="flex items-center gap-3.5">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#0066cc] to-sky-400 text-white shadow-lg shadow-blue-500/25">
-                <ShieldCheck className="h-6 w-6" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-[-0.01em]">Bảo mật Cấp cao</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Khuyến nghị từ quản trị</p>
-              </div>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
-              Bảo vệ bảng điều khiển quản trị bằng mật khẩu có độ phức tạp cao kết hợp tính năng đăng nhập không cần mật khẩu (Passkey TouchID/FaceID) giúp ngăn chặn rò rỉ thông tin tối đa.
-            </p>
-          </div>
-
-          <div className="rounded-[2.25rem] bg-gradient-to-br from-emerald-500/[0.07] to-teal-500/[0.04] dark:from-emerald-500/10 dark:to-teal-500/5 backdrop-blur-2xl border border-emerald-500/20 dark:border-emerald-500/20 shadow-[0_4px_24px_rgba(16,185,129,0.04)] p-6 space-y-3">
-            <div className="flex items-center gap-2.5 text-emerald-600 dark:text-emerald-400 font-bold text-xs">
-              <Fingerprint className="w-4 h-4" />
-              <span>Tiêu chuẩn FIDO2 / WebAuthn</span>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Passkey sử dụng khóa mã hóa bất đối xứng được lưu trực tiếp trên phần cứng của thiết bị (Secure Enclave / TPM), không chia sẻ mật khẩu qua mạng internet.
-            </p>
-          </div>
-        </div>
-
-        {/* Main Content Area */}
-        <div className="min-w-0 space-y-5 sm:space-y-6 lg:col-span-2">
+      <nav aria-label="Mục cài đặt" className="flex flex-wrap gap-2">
+        {[["password", "Mật khẩu"], ["passkeys", "Passkey"], ["storage", "Dung lượng"]].map(([id, label]) => (
+          <a key={id} href={`#${id}`} className="inline-flex min-h-10 items-center rounded-full border border-slate-200 px-4 text-sm font-semibold hover:bg-blue-50 dark:border-white/10 dark:hover:bg-white/5">{label}</a>
+        ))}
+      </nav>
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-2">
           {/* Change Password Card */}
-          <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.04)] p-6 sm:p-8">
+          <div id="password" className="scroll-mt-4 rounded-[2rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.04)] p-6 sm:p-8">
             <div className="flex items-center gap-3.5 mb-6 pb-4 border-b border-slate-100 dark:border-white/5">
               <div className="p-3 rounded-2xl bg-blue-500/10 dark:bg-blue-500/20 text-[#0066cc] dark:text-blue-400">
                 <KeyRound className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-[-0.01em]">Đổi Mật khẩu Quản trị</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Cập nhật mật khẩu truy cập hệ thống bảo mật Admin</p>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-[-0.01em]">Đổi mật khẩu</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Dùng mật khẩu hiện tại để xác nhận thay đổi.</p>
               </div>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-2">Mật khẩu hiện tại</label>
+                <label htmlFor="admin-currentPassword" className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-2">Mật khẩu hiện tại</label>
                 <div className="relative">
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                   <input 
                     type="password" 
                     required
-                    value={currentPassword}
+                    id="admin-currentPassword" autoComplete="current-password" value={currentPassword}
                     onChange={e => setCurrentPassword(e.target.value)}
                     className="w-full pl-11 pr-4 py-3 bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 rounded-2xl text-xs font-semibold text-slate-900 dark:text-white focus:bg-white dark:focus:bg-[#18181b] focus:ring-4 focus:ring-blue-100 dark:focus:ring-blue-900/30 focus:border-[#0066cc] transition-all outline-none"
                     placeholder="Nhập mật khẩu đang dùng"
@@ -217,13 +175,13 @@ export default function SettingsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-2">Mật khẩu mới</label>
+                  <label htmlFor="admin-newPassword" className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-2">Mật khẩu mới</label>
                   <div className="relative">
                     <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                     <input 
                       type="password" 
                       required
-                      value={newPassword}
+                      id="admin-newPassword" autoComplete="new-password" value={newPassword}
                       onChange={e => setNewPassword(e.target.value)}
                       className="w-full pl-11 pr-4 py-3 bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 rounded-2xl text-xs font-semibold text-slate-900 dark:text-white focus:bg-white dark:focus:bg-[#18181b] focus:ring-4 focus:ring-blue-100 dark:focus:ring-blue-900/30 focus:border-[#0066cc] transition-all outline-none"
                       placeholder="Ít nhất 6 ký tự"
@@ -231,13 +189,13 @@ export default function SettingsPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-2">Xác nhận mật khẩu</label>
+                  <label htmlFor="admin-confirmPassword" className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-2">Xác nhận mật khẩu</label>
                   <div className="relative">
                     <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                     <input 
                       type="password" 
                       required
-                      value={confirmPassword}
+                      id="admin-confirmPassword" autoComplete="new-password" value={confirmPassword}
                       onChange={e => setConfirmPassword(e.target.value)}
                       className="w-full pl-11 pr-4 py-3 bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 rounded-2xl text-xs font-semibold text-slate-900 dark:text-white focus:bg-white dark:focus:bg-[#18181b] focus:ring-4 focus:ring-blue-100 dark:focus:ring-blue-900/30 focus:border-[#0066cc] transition-all outline-none"
                       placeholder="Nhập lại mật khẩu mới"
@@ -259,10 +217,10 @@ export default function SettingsPage() {
           </div>
 
           {/* Passkey Fingerprint Card */}
-          <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.04)] p-6 sm:p-8">
+          <div id="passkeys" className="scroll-mt-4 rounded-[2rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.04)] p-6 sm:p-8">
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-white/5">
               <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-[-0.01em]">Đăng nhập bằng Passkey</h3>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-[-0.01em]">Thiết bị Passkey</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Đăng ký thiết bị để đăng nhập nhanh tức thì bằng TouchID / Windows Hello / FaceID.
                 </p>
@@ -342,9 +300,9 @@ export default function SettingsPage() {
               )}
             </div>
           </div>
-        </div>
       </div>
-      
+      <section id="storage" className="scroll-mt-4" aria-label="Dung lượng cơ sở dữ liệu"><DatabaseSizeCard /></section>
+
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     </div>
   );

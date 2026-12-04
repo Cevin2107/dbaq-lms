@@ -4,6 +4,7 @@ import { memo } from "react";
 import clsx from "clsx";
 import { Question } from "@/lib/types";
 import { MathText } from "@/components/MathText";
+import { hasCompleteAnswer } from "@/features/assignments/assignmentStatus";
 
 interface Props {
   q: Question;
@@ -33,7 +34,7 @@ export const AssignmentQuestion = memo(function AssignmentQuestion({
   theme,
 }: Props) {
   const isDark = theme === "dark";
-  const isAnswered = q.type !== "section" && Boolean(answer);
+  const isAnswered = hasCompleteAnswer(q, answer, essayImage);
 
   return (
     <div

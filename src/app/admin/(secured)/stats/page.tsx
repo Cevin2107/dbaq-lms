@@ -1,16 +1,15 @@
 "use client";
 
+import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { countActualQuestions } from "@/lib/utils";
-import { StudentWorkReviewPanel } from "@/features/admin/components/StudentWorkReviewPanel";
+import { StudentWorkReview } from "@/features/admin/components/StudentWorkReview";
 import { 
   GraduationCap, 
   Trophy,
   Clock, 
   CheckCircle2, 
-  XCircle, 
   X as CloseIcon,
   FileText, 
   Trash2,
@@ -49,54 +48,22 @@ interface StudentStats {
   }>;
 }
 
-interface QuestionDetail {
-  questionId: string;
-  order: number;
-  type: string;
-  content: string;
-  choices?: string[];
-  answerKey?: string;
-  points: number;
-  imageUrl?: string;
-  studentAnswer: string | null;
-  isCorrect: boolean | null;
-  isAnswered?: boolean;
-  pointsAwarded?: number;
-}
-
-interface DetailData {
-  questions: QuestionDetail[];
-  submission?: {
-    studentName: string;
-    assignmentTitle: string;
-    score: number;
-    durationSeconds: number;
-    submittedAt: string;
-  };
-  session?: {
-    studentName: string;
-    assignmentTitle: string;
-    questionsAnswered: number;
-    totalQuestions: number;
-    startedAt: string;
-    durationSeconds: number;
-    status?: "active" | "exited";
-    lastActivityAt?: string;
-    exitCount?: number;
-  };
-}
-
 export default function AdminStatsPage() {
   const [students, setStudents] = useState<StudentStats[]>([]);
   const [authStudents, setAuthStudents] = useState<Array<{ id: string; full_name: string; email: string }>>([]);
   const [loading, setLoading] = useState(true);
+  const [studentSearch, setStudentSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
+  const visibleStudents = students.filter((student) => student.studentName.toLocaleLowerCase("vi").includes(studentSearch.trim().toLocaleLowerCase("vi")));
   const [expandedStudent, setExpandedStudent] = useState<string | null>(null);
-  const [selectedItem, setSelectedItem] = useState<{ type: "submission" | "session"; id: string } | null>(null);
-  const [detailData, setDetailData] = useState<DetailData | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
-  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [selectedItem, setSelectedItem] = useState<{
+    type: "submission" | "session";
+    id: string;
+    studentName: string;
+    assignmentTitle: string;
+    status: "active" | "exited" | "submitted";
+  } | null>(null);
   const [selectedSubmissions, setSelectedSubmissions] = useState<Set<string>>(new Set());
   const [selectedSessions, setSelectedSessions] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
@@ -195,119 +162,8 @@ export default function AdminStatsPage() {
     return () => clearInterval(interval);
   }, [loadStats]);
 
-  // Auto-refresh khi xem chi tiết session đang làm
-  useEffect(() => {
-    if (!selectedItem || selectedItem.type !== 'session' || !autoRefresh) return;
-
-    const interval = setInterval(async () => {
-      // Reload chi tiết session
-      try {
-        const res = await fetch(`/api/admin/sessions/${selectedItem.id}/detail`);
-        if (res.ok) {
-          const data = await res.json();
-          
-          // Tìm thông tin từ students list
-          const student = students.find(s => 
-            s.inProgress.some(session => session.sessionId === selectedItem.id)
-          );
-          
-          if (student) {
-            const session = student.inProgress.find(s => s.sessionId === selectedItem.id);
-            if (session) {
-              setDetailData({
-                questions: data.questions,
-                session: {
-                  studentName: student.studentName,
-                  assignmentTitle: session.assignmentTitle,
-                  questionsAnswered: Object.keys(data.draft_answers || {}).filter(k => k !== "__sessionMeta").length,
-                  totalQuestions: data.questions.length,
-                  startedAt: session.startedAt,
-                  durationSeconds: data.durationSeconds ?? 0,
-                  status: session.status,
-                  lastActivityAt: session.lastActivityAt,
-                  exitCount: session.exitCount,
-                },
-              });
-            }
-          }
-        }
-      } catch (err) {
-        console.error("Error refreshing detail:", err);
-      }
-    }, 3000); // Refresh mỗi 3 giây
-
-    return () => clearInterval(interval);
-  }, [selectedItem, autoRefresh, students]);
-
   const toggleStudent = (studentName: string) => {
     setExpandedStudent(expandedStudent === studentName ? null : studentName);
-    setSelectedItem(null);
-    setDetailData(null);
-  };
-
-  const viewDetail = async (
-    type: 'submission' | 'session',
-    id: string,
-    studentName: string,
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    _assignmentTitle: string
-  ) => {
-    setSelectedItem({ type, id });
-    setLoadingDetail(true);
-    setAutoRefresh(type === 'session'); // Bật auto-refresh cho session
-    try {
-      const endpoint = type === 'submission' 
-        ? `/api/admin/submissions/${id}/detail`
-        : `/api/admin/sessions/${id}/detail`;
-      const res = await fetch(endpoint);
-      if (res.ok) {
-        const data = await res.json();
-        
-        // Tìm thông tin từ students list
-        const student = students.find(s => s.studentName === studentName);
-        const detailWithMeta: DetailData = { questions: data.questions };
-        
-        if (type === 'submission') {
-          const submission = student?.submissions.find(s => s.id === id);
-          if (submission) {
-            detailWithMeta.submission = {
-              studentName: studentName,
-              assignmentTitle: submission.assignmentTitle,
-              score: submission.score,
-              durationSeconds: submission.durationSeconds,
-              submittedAt: submission.submittedAt,
-            };
-          }
-        } else {
-          const session = student?.inProgress.find(s => s.sessionId === id);
-          if (session) {
-            detailWithMeta.session = {
-              studentName: studentName,
-              assignmentTitle: session.assignmentTitle,
-              questionsAnswered: Object.keys(data.draft_answers || {}).filter(k => k !== "__sessionMeta").length,
-              totalQuestions: countActualQuestions(data.questions),
-              startedAt: session.startedAt,
-              durationSeconds: data.durationSeconds ?? 0,
-              status: session.status,
-              lastActivityAt: session.lastActivityAt,
-              exitCount: session.exitCount,
-            };
-          }
-        }
-        
-        setDetailData(detailWithMeta);
-      }
-    } catch (err) {
-      console.error("Error loading detail:", err);
-    } finally {
-      setLoadingDetail(false);
-    }
-  };
-
-  const closeDetail = () => {
-    setSelectedItem(null);
-    setDetailData(null);
-    setAutoRefresh(false);
   };
 
   const toggleSubmissionSelect = (id: string) => {
@@ -543,57 +399,31 @@ export default function AdminStatsPage() {
   }
 
   return (
-    <div className="container-custom admin-page min-w-0 space-y-5 py-5 pb-20 animate-fade-in sm:space-y-6 sm:py-7 md:space-y-8 md:py-8 lg:pb-8">
-      {/* Header Tile Liquid Glass */}
-      <div className="relative overflow-hidden rounded-[1.75rem] border border-white/80 bg-white/80 p-5 shadow-[0_8px_30px_rgba(0,0,0,0.04)] backdrop-blur-2xl dark:border-white/10 dark:bg-[#18181b]/80 dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] sm:rounded-[2rem] sm:p-8 md:p-10">
-        <div className="absolute top-0 right-0 -mt-16 -mr-16 w-72 h-72 bg-gradient-to-br from-blue-400/15 to-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
-          <div className="flex items-center gap-4">
-            <div className="relative group">
-              <div className="absolute inset-0 bg-[#0066cc] rounded-2xl blur opacity-30 group-hover:opacity-50 transition-opacity" />
-              <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0066cc] to-[#004bb5] text-white shadow-lg shadow-blue-500/30 shrink-0">
-                <GraduationCap className="h-7 w-7" />
-              </div>
-            </div>
-            <div>
-              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-blue-500/10 text-[#0066cc] dark:text-blue-300 text-xs font-bold border border-blue-500/20 mb-1">
-                <User className="w-3.5 h-3.5" />
-                <span>Quản lý Tiến độ Học sinh LMS</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#1d1d1f] dark:text-white tracking-tight">
-                Danh sách Học sinh & Kết quả
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-xl leading-relaxed">
-                Theo dõi lịch sử làm bài, điểm số trung bình và chi tiết đáp án của từng học sinh.
-              </p>
-            </div>
-          </div>
-
-          <Link
-            href="/admin/dashboard"
-            className="px-5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-[#0066cc] dark:hover:text-blue-400 bg-white/80 dark:bg-white/5 backdrop-blur-md rounded-full border border-black/[0.06] dark:border-white/10 hover:bg-black/[0.04] dark:hover:bg-white/10 transition-all duration-300 ease-spring shadow-xs self-start sm:self-auto active:scale-95 hover:-translate-y-0.5"
-          >
-            &larr; Dashboard
-          </Link>
-        </div>
+    <div className={adminPageStyle}>
+      <AdminPageHeader title="Kết quả học sinh" description="Tra cứu bài đã nộp, điểm số và đáp án theo học sinh." />
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#1d1d1f]">
+        <input type="search" aria-label="Tìm học sinh" placeholder="Tìm theo tên hoặc email từng dùng để nộp bài"
+          value={studentSearch} onChange={(event) => { setStudentSearch(event.target.value); setCurrentPage(1); }}
+          className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-transparent px-3 text-sm dark:border-white/10" />
+        <span className="text-sm text-slate-600 dark:text-slate-400">{visibleStudents.length} học sinh</span>
       </div>
 
       <div className="space-y-6">
-        {students.length === 0 ? (
+        {visibleStudents.length === 0 ? (
           <div className="rounded-[2.5rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-12 text-center">
             <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-500/10 text-[#0066cc] dark:text-blue-400 mb-4">
               <BarChart3 className="h-8 w-8" />
             </div>
-            <p className="text-base font-bold text-slate-800 dark:text-slate-200">Chưa có học sinh nào nộp bài.</p>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">Danh sách sẽ tự động hiển thị khi có học sinh hoàn thành bài thi</p>
+            <p className="text-base font-bold text-slate-800 dark:text-slate-200">{students.length ? "Không tìm thấy học sinh phù hợp." : "Chưa có học sinh nào nộp bài."}</p>
           </div>
         ) : (
             <div className="space-y-4">
               {(() => {
-                const totalPages = Math.ceil(students.length / itemsPerPage);
-                const paginatedStudents = students.slice(
-                  (currentPage - 1) * itemsPerPage,
-                  currentPage * itemsPerPage
+                const totalPages = Math.ceil(visibleStudents.length / itemsPerPage);
+                const pageIndex = Math.min(currentPage, totalPages);
+                const paginatedStudents = visibleStudents.slice(
+                  (pageIndex - 1) * itemsPerPage,
+                  pageIndex * itemsPerPage
                 );
                 return (
                   <>
@@ -743,7 +573,7 @@ export default function AdminStatsPage() {
                                       } backdrop-blur-sm`}
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        viewDetail('session', session.sessionId, student.studentName, session.assignmentTitle);
+                                        setSelectedItem({ type: "session", id: session.sessionId, studentName: student.studentName, assignmentTitle: session.assignmentTitle, status: session.status });
                                       }}
                                     >
                                       <div className="flex items-start gap-3">
@@ -836,7 +666,7 @@ export default function AdminStatsPage() {
                                       } backdrop-blur-sm`}
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        viewDetail('submission', sub.id, student.studentName, sub.assignmentTitle);
+                                        setSelectedItem({ type: "submission", id: sub.id, studentName: student.studentName, assignmentTitle: sub.assignmentTitle, status: "submitted" });
                                       }}
                                     >
                                       <div className="flex items-start gap-3">
@@ -893,8 +723,8 @@ export default function AdminStatsPage() {
                     {totalPages > 1 && (
                       <div className="flex items-center justify-center gap-1.5 mt-8">
                         <button
-                          onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                          disabled={currentPage === 1}
+                          onClick={() => setCurrentPage(Math.max(pageIndex - 1, 1))}
+                          disabled={pageIndex === 1}
                           className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200/60 dark:border-white/5 bg-white/60 dark:bg-[#1d1d1f]/60 backdrop-blur-sm text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-md"
                         >
                           &larr;
@@ -905,7 +735,7 @@ export default function AdminStatsPage() {
                             onClick={() => setCurrentPage(page)}
                             className={clsx(
                               "h-10 w-10 rounded-2xl text-sm font-semibold transition-all duration-300 border shadow-md",
-                              currentPage === page
+                              pageIndex === page
                                 ? "bg-gradient-to-r from-indigo-600 to-violet-600 border-indigo-600 text-white shadow-indigo-500/30"
                                 : "bg-white/60 border-slate-200/60 text-slate-600 hover:bg-white"
                             )}
@@ -914,8 +744,8 @@ export default function AdminStatsPage() {
                           </button>
                         ))}
                         <button
-                          onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                          disabled={currentPage === totalPages}
+                          onClick={() => setCurrentPage(Math.min(pageIndex + 1, totalPages))}
+                          disabled={pageIndex === totalPages}
                           className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200/60 bg-white/60 backdrop-blur-sm text-slate-600 hover:text-indigo-600 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-md"
                         >
                           &rarr;
@@ -1012,117 +842,17 @@ export default function AdminStatsPage() {
         </div>
       )}
 
-      {/* Detail Modal - Glassmorphic */}
       {selectedItem && (
-        <div className="fixed inset-0 bg-black/50 dark:bg-[#0a0a0a]/70 backdrop-blur-sm flex items-center justify-center z-50 p-4 overflow-y-auto animate-fade-in">
-          <div className="bg-white dark:bg-[#1d1d1f] rounded-3xl shadow-2xl border border-black/5 dark:border-white/10 max-w-5xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-scale-in">
-            {loadingDetail ? (
-              <div className="p-12 text-center flex-1 flex items-center justify-center">
-                <div className="space-y-4">
-                  <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-100 to-violet-100 dark:from-indigo-900/30 dark:to-violet-900/30">
-                    <div className="h-8 w-8 border-3 border-indigo-600 dark:border-indigo-400 border-t-transparent rounded-full animate-spin" />
-                  </div>
-                  <p className="text-slate-600 dark:text-slate-400 font-medium">Đang tải chi tiết...</p>
-                </div>
-              </div>
-            ) : detailData ? (
-              <>
-                {/* Sticky Header */}
-                <div className="sticky top-0 bg-white/95 dark:bg-[#1d1d1f]/95 backdrop-blur-xl border-b border-black/5 dark:border-white/5 p-6 flex items-center justify-between z-10">
-                  <div className="flex items-center gap-4">
-                    <div className="relative">
-                      <div className="absolute inset-0 bg-gradient-to-br from-indigo-500 to-violet-600 rounded-2xl blur opacity-30" />
-                      <div className={`relative flex h-12 w-12 items-center justify-center rounded-2xl shadow-lg ${
-                        selectedItem.type === 'submission' 
-                          ? 'bg-gradient-to-br from-emerald-500 to-teal-600 shadow-emerald-500/30' 
-                          : 'bg-gradient-to-br from-amber-500 to-orange-600 shadow-amber-500/30'
-                      }`}>
-                        {selectedItem.type === 'submission' ? (
-                          <CheckCircle2 className="h-6 w-6 text-white" />
-                        ) : (
-                          <Clock className="h-6 w-6 text-white" />
-                        )}
-                      </div>
-                    </div>
-                    <div>
-                      <h2 className="text-xl font-bold bg-gradient-to-r from-slate-900 to-slate-700 dark:from-white dark:to-slate-300 bg-clip-text text-transparent">
-                        {selectedItem.type === 'submission' ? 'Bài đã nộp' : 'Bài đang làm'}
-                      </h2>
-                      <p className="text-sm text-slate-600 dark:text-slate-400 font-medium">
-                        {selectedItem.type === 'submission' 
-                          ? `${detailData.submission?.studentName || ''} - ${detailData.submission?.assignmentTitle || ''}`
-                          : `${detailData.session?.studentName || ''} - ${detailData.session?.assignmentTitle || ''}`
-                        }
-                      </p>
-                      {selectedItem.type === 'session' && autoRefresh && (
-                        <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1.5">
-                          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse block" />
-                          Cập nhật tự động (3s)
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    onClick={closeDetail}
-                    className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-900/30 dark:hover:text-red-400 transition-all"
-                  >
-                    <CloseIcon className="h-5 w-5" />
-                  </button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50/50 dark:bg-[#0a0a0a]/20">
-                  <StudentWorkReviewPanel
-                    questions={detailData.questions}
-                    isSubmitted={selectedItem.type === 'submission'}
-                    startedAt={selectedItem.type === 'submission' ? detailData.submission?.submittedAt || new Date().toISOString() : detailData.session?.startedAt || new Date().toISOString()}
-                    isPaused={selectedItem.type === 'session' && detailData.session?.status === 'exited'}
-                    pausedAt={selectedItem.type === 'session' ? detailData.session?.lastActivityAt : undefined}
-                    submissionId={selectedItem.type === 'submission' ? selectedItem.id : undefined}
-                    submissionScore={detailData.submission?.score}
-                    submissionDurationSeconds={detailData.submission?.durationSeconds}
-                    durationSeconds={selectedItem.type === 'session' ? detailData.session?.durationSeconds : detailData.submission?.durationSeconds}
-                    answeredCountOverride={selectedItem.type === 'session' ? detailData.session?.questionsAnswered : undefined}
-                    exitCount={selectedItem.type === 'session' ? detailData.session?.exitCount : undefined}
-                    onRefresh={async () => {
-                      if (!selectedItem) return;
-
-                      const detailRes = await fetch(`/api/admin/submissions/${selectedItem.id}/detail`);
-                      if (detailRes.ok) {
-                        const data = await detailRes.json();
-                        setDetailData((prev) => {
-                          if (!prev?.submission) return prev;
-                          return {
-                            questions: data.questions,
-                            submission: prev.submission,
-                          };
-                        });
-                      }
-
-                      await loadStats(true);
-                    }}
-                    notify={(message, type) => {
-                      if (type === "error") {
-                        alert(message);
-                        return;
-                      }
-                      alert(message);
-                    }}
-                  />
-                </div>
-              </>
-            ) : (
-              <div className="p-12 text-center flex-1 flex items-center justify-center">
-                <div className="space-y-4">
-                  <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-red-100 to-rose-100">
-                    <XCircle className="h-8 w-8 text-red-600" />
-                  </div>
-                  <p className="text-red-600 font-semibold">Không thể tải dữ liệu</p>
-                  <p className="text-sm text-slate-600">Vui lòng thử lại sau</p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        <StudentWorkReview
+          key={selectedItem.id}
+          item={selectedItem}
+          studentName={selectedItem.studentName}
+          assignmentTitle={selectedItem.assignmentTitle}
+          status={selectedItem.status}
+          liveInterval={3000}
+          onClose={() => setSelectedItem(null)}
+          onGraded={() => loadStats(true)}
+        />
       )}
     </div>
   );

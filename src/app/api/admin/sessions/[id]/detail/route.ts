@@ -33,6 +33,7 @@ export async function GET(
         last_activity_at,
         draft_answers,
         assignment_id,
+        submission_id,
         assignments!inner (
           id,
           title,
@@ -99,6 +100,7 @@ export async function GET(
       grade: assignmentData?.grade || "N/A",
       draft_answers: draftAnswers,
       session: {
+        submissionId: session.submission_id,
         studentName: session.student_name,
         assignmentTitle: assignmentData?.title || "N/A",
         startedAt: session.started_at,

@@ -23,134 +23,82 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await req.json();
-    const { scheduleIds } = body as { scheduleIds: string[] };
-
-    if (!Array.isArray(scheduleIds)) {
-      return NextResponse.json({ error: "Invalid payload format" }, { status: 400 });
+    const body = await req.json().catch(() => null);
+    const isIds = (value: unknown): value is string[] => Array.isArray(value) && value.every((id) =>
+      typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id));
+    if (!isIds(body?.scheduleIds) || (body.expectedScheduleIds !== undefined && !isIds(body.expectedScheduleIds))) {
+      return NextResponse.json({ error: "Danh sách ca học không hợp lệ." }, { status: 400 });
+    }
+    const target = [...new Set<string>(body.scheduleIds)].sort();
+    const db = createSupabaseAdmin();
+    const [profileResult, currentResult] = await Promise.all([
+      db.from("student_profiles").select("full_name, max_shifts").eq("id", user.id).single(),
+      db.from("schedule_registrations").select("available_schedule_id").eq("student_id", user.id),
+    ]);
+    if (profileResult.error || currentResult.error) throw profileResult.error || currentResult.error;
+    const profile = profileResult.data as { full_name: string | null; max_shifts: number | null };
+    const current = (currentResult.data as { available_schedule_id: string }[]).map((item) => item.available_schedule_id).sort();
+    if (target.length === current.length && target.every((id, index) => id === current[index])) {
+      return NextResponse.json({ success: true });
+    }
+    const expected = body.expectedScheduleIds === undefined ? current : [...new Set<string>(body.expectedScheduleIds)].sort();
+    const changedMessage = "Lịch đã thay đổi. Hãy tải lại lịch trước khi lưu.";
+    const limitMessage = `Bạn chỉ được chọn tối đa ${profile.max_shifts ?? 3} ca.`;
+    if (expected.length !== current.length || !expected.every((id, index) => id === current[index])) {
+      return NextResponse.json({ error: changedMessage }, { status: 409 });
+    }
+    if (target.length > (profile.max_shifts ?? 3)) {
+      return NextResponse.json({ error: limitMessage }, { status: 400 });
     }
 
-    const uniqueScheduleIds = Array.from(new Set((scheduleIds || []).filter(Boolean)));
-
-    // Get profile info (name and maxShifts limit)
-    const supabaseAdmin = createSupabaseAdmin();
-    const { data: profile } = await supabaseAdmin
-      .from("student_profiles")
-      .select("full_name, max_shifts")
-      .eq("id", user.id)
-      .single();
-    const anyProfile = profile as any;
-    const maxShifts = typeof anyProfile?.max_shifts === "number" ? anyProfile.max_shifts : 3;
-    const studentName = anyProfile?.full_name || user.user_metadata?.full_name || user.email || "Học sinh";
-
-    if (uniqueScheduleIds.length > maxShifts) {
-      return NextResponse.json({ error: `Bạn chỉ được chọn tối đa ${maxShifts} ca.` }, { status: 400 });
-    }
-
-    // Find current registrations for this user
-    const { data: currentRegsData, error: currentErr } = await supabaseAdmin
-      .from("schedule_registrations")
-      .select("id, available_schedule_id, google_calendar_event_id")
-      .eq("student_id", user.id);
-
-    if (currentErr) throw currentErr;
-    const currentRegs = (currentRegsData || []) as any[];
-
-    const currentMap = new Set(currentRegs.map(r => r.available_schedule_id));
-    const newMap = new Set(uniqueScheduleIds);
-
-    const toDeleteRegs = currentRegs.filter(r => !newMap.has(r.available_schedule_id));
-    const toDeleteIds = toDeleteRegs.map(r => r.id);
-
-    const toInsertIds = uniqueScheduleIds.filter(id => !currentMap.has(id));
-
-    // Perform deletions first (including Google Calendar cleanup)
-    if (toDeleteIds.length > 0) {
-      for (const reg of toDeleteRegs) {
-        if (reg.google_calendar_event_id) {
-          try {
-            await deleteCalendarEvent(reg.google_calendar_event_id);
-          } catch (calErr) {
-            console.error(`Failed to delete calendar event for registration ${reg.id}:`, calErr);
-          }
+    const additions = target.filter((id) => !current.includes(id));
+    const newEvents: Record<string, string | null> = {};
+    let committed = false;
+    let removedEvents: string[] = [];
+    try {
+      if (additions.length) {
+        const { data, error } = await db.from("available_schedules")
+          .select("id, day_of_week, shifts(name, start_time, end_time)").in("id", additions);
+        if (error) throw error;
+        if (data.length !== additions.length) return NextResponse.json({ error: changedMessage }, { status: 409 });
+        const slots = data as unknown as { id: string; day_of_week: number; shifts: { name: string; start_time: string; end_time: string } | null }[];
+        for (const { id, day_of_week, shifts } of slots) {
+          if (!shifts) return NextResponse.json({ error: changedMessage }, { status: 409 });
+          newEvents[id] = await createCalendarEvent(profile.full_name || user.user_metadata?.full_name || "Học sinh",
+            day_of_week, shifts.name, shifts.start_time, shifts.end_time);
         }
       }
 
-      const { error: delErr } = await supabaseAdmin
-        .from("schedule_registrations")
-        .delete()
-        .in("id", toDeleteIds);
-      if (delErr) throw delErr;
-    }
-
-    // Perform insertions (including Google Calendar creation)
-    if (toInsertIds.length > 0) {
-      const { data: schedDetails, error: schedErr } = await supabaseAdmin
-        .from("available_schedules")
-        .select(`
-          id,
-          day_of_week,
-          shifts (
-            name,
-            start_time,
-            end_time
-          )
-        `)
-        .in("id", toInsertIds);
-
-      if (schedErr) throw schedErr;
-      if (!schedDetails || schedDetails.length !== toInsertIds.length) {
-        return NextResponse.json({ error: "Một số ca bạn chọn không còn tồn tại trên hệ thống. Vui lòng tải lại trang." }, { status: 400 });
+      const { data, error } = await db.rpc("save_student_weekly_schedule", {
+        target_student: user.id,
+        target_slots: target,
+        expected_slots: expected,
+        new_events: newEvents,
+      } as never);
+      if (error?.code === "23505" || error?.code === "23503" || error?.code === "40001") {
+        return NextResponse.json({ error: "Lịch đã thay đổi hoặc một ca đã có người đặt. Lịch cũ vẫn được giữ. Hãy tải lại để chọn ca." }, { status: 409 });
       }
-
-      const toInsert = [];
-      for (const sched of (schedDetails || []) as any[]) {
-        const shift = sched.shifts;
-        let eventId: string | null = null;
-        if (shift) {
-          eventId = await createCalendarEvent(
-            studentName,
-            sched.day_of_week,
-            shift.name,
-            shift.start_time,
-            shift.end_time
-          );
-        }
-        toInsert.push({
-          available_schedule_id: sched.id,
-          student_id: user.id,
-          google_calendar_event_id: eventId
-        });
-      }
-
-      const { error: insErr } = await (supabaseAdmin.from("schedule_registrations") as any).insert(toInsert);
-        
-      if (insErr) {
-        // If DB insertion fails, clean up the created Google Calendar events
-        for (const item of toInsert) {
-          if (item.google_calendar_event_id) {
-            try {
-              await deleteCalendarEvent(item.google_calendar_event_id);
-            } catch (cleanupErr) {
-              console.error("Failed to cleanup created event after insertion failure:", cleanupErr);
-            }
-          }
-        }
-
-        // Check for unique constraint violation (23505) or foreign key violation (23503)
-        if (insErr.code === '23505') {
-          return NextResponse.json({ error: "Một trong các ca bạn chọn đã bị học sinh khác đăng ký. Vui lòng tải lại trang và chọn ca khác." }, { status: 409 });
-        }
-        if (insErr.code === '23503') {
-          return NextResponse.json({ error: "Ca học không tồn tại hoặc đã bị gỡ." }, { status: 400 });
-        }
-        throw insErr;
+      if (error?.code === "23514") return NextResponse.json({ error: limitMessage }, { status: 400 });
+      if (error) throw error;
+      committed = true;
+      removedEvents = data as unknown as string[];
+    } finally {
+      if (!committed) {
+        await Promise.allSettled(Object.values(newEvents).filter((id): id is string => Boolean(id)).map(async (id) => {
+          try { await deleteCalendarEvent(id); }
+          catch (error) { console.error("Could not clean up unsaved calendar event", error); }
+        }));
       }
     }
 
+    const cleanup = await Promise.allSettled(removedEvents.map((id) => deleteCalendarEvent(id)));
+    if (cleanup.some((result) => result.status === "rejected")) {
+      console.error("Failed to remove earlier Google Calendar events", cleanup);
+      return NextResponse.json({ success: true, warning: "Đã lưu lịch học. Một số ca cũ chưa được gỡ khỏi Google Calendar." });
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Error saving student registrations:", error);
-    return NextResponse.json({ error: "Failed to save registrations" }, { status: 500 });
+    return NextResponse.json({ error: "Không thể lưu lịch học." }, { status: 500 });
   }
 }

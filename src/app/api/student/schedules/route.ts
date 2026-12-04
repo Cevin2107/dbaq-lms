@@ -24,30 +24,34 @@ export async function GET(req: NextRequest) {
   try {
     const supabaseAdmin = createSupabaseAdmin();
     // 1. Fetch settings (max_shifts from student_profiles)
-    const { data: profile } = await supabaseAdmin
+    const { data: profile, error: profileError } = await supabaseAdmin
       .from("student_profiles")
       .select("max_shifts")
       .eq("id", user.id)
       .single();
+    if (profileError) throw profileError;
     
     const anyProfile = profile as any;
     const maxShifts = typeof anyProfile?.max_shifts === "number" ? anyProfile.max_shifts : 3;
 
     // 2. Fetch all shifts
-    const { data: shifts } = await supabaseAdmin
+    const { data: shifts, error: shiftsError } = await supabaseAdmin
       .from("shifts")
       .select("*")
       .order("start_time", { ascending: true });
+    if (shiftsError) throw shiftsError;
 
     // 3. Fetch all available schedules
-    const { data: availableSchedules } = await supabaseAdmin
+    const { data: availableSchedules, error: schedulesError } = await supabaseAdmin
       .from("available_schedules")
       .select("*");
+    if (schedulesError) throw schedulesError;
 
     // 4. Fetch registrations to see what's locked and what's selected by the user
-    const { data: registrationsData } = await supabaseAdmin
+    const { data: registrationsData, error: registrationsError } = await supabaseAdmin
       .from("schedule_registrations")
       .select("student_id, available_schedule_id");
+    if (registrationsError) throw registrationsError;
 
     const registrations = (registrationsData || []) as any[];
 

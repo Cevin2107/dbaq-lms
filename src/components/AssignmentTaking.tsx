@@ -13,6 +13,7 @@ import { AssignmentQuestion } from "@/components/AssignmentQuestion";
 import { useTheme } from "@/providers/ThemeProvider";
 import { useToast } from "@/components/ui/Toast";
 import { Footer } from "@/components/Footer";
+import { hasCompleteAnswer } from "@/features/assignments/assignmentStatus";
 
 interface Props {
   assignment: Assignment;
@@ -333,8 +334,12 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
 
   const timeUp = hasTimer && remaining === 0;
   const locked = timeUp;
-  const answeredCount = useMemo(() => Object.keys(answers).filter(k => k !== "__sessionMeta").length, [answers]);
   const nonSectionQuestions = useMemo(() => getActualQuestions(questions), [questions]);
+  const completedIds = useMemo(() => new Set(nonSectionQuestions
+    .filter((question) => hasCompleteAnswer(question, answers[question.id], essayImages[question.id]))
+    .map((question) => question.id)), [nonSectionQuestions, answers, essayImages]);
+  const answeredCount = completedIds.size;
+  const firstUnanswered = nonSectionQuestions.find((question) => !completedIds.has(question.id));
 
   const handleSubmit = useCallback(async (isAutoSubmit = false) => {
     if (submitting || (locked && !isAutoSubmit)) return;
@@ -606,10 +611,13 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
                 Xác nhận nộp bài
               </button>
               <button 
-                onClick={() => setShowSubmitConfirm(false)} 
+                onClick={() => {
+                  setShowSubmitConfirm(false);
+                  if (firstUnanswered) scrollToQuestion(firstUnanswered.id);
+                }}
                 className={clsx("w-full rounded-full px-4 py-3.5 text-[15px] font-bold transition-all active:scale-[0.98]", isDark ? "text-slate-400 hover:text-white hover:bg-white/10" : "text-slate-500 hover:text-slate-800 hover:bg-slate-100")}
               >
-                Hủy, tiếp tục làm bài
+                {firstUnanswered ? "Xem câu chưa hoàn thành" : "Tiếp tục kiểm tra bài"}
               </button>
             </div>
           </div>
@@ -748,7 +756,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
               
               <div className="grid grid-cols-5 gap-2 overflow-y-auto pr-1 pb-2 scrollbar-thin flex-1 min-h-0">
                 {nonSectionQuestions.map((q, idx) => {
-                  const done = Boolean(answers[q.id]);
+                  const done = completedIds.has(q.id);
                   return (
                     <button
                       key={q.id}
@@ -828,7 +836,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
 
             <div className="grid grid-cols-5 sm:grid-cols-6 gap-2.5 my-2">
               {nonSectionQuestions.map((q, idx) => {
-                const done = Boolean(answers[q.id]);
+                const done = completedIds.has(q.id);
                 return (
                   <button
                     key={q.id}

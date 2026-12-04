@@ -4,7 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 import { HeaderBar } from "@/components/HeaderBar";
 import { Footer } from "@/components/Footer";
 import { HomeTabs } from "@/features/home/HomeTabs";
-import { fetchAssignmentsWithHistory, fetchStudentWeeklySchedule } from "@/lib/supabaseHelpers";
+import { fetchAssignmentsWithHistory } from "@/lib/supabaseHelpers";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -52,9 +52,10 @@ export default async function HomePage() {
     return null;
   }
 
-  const currentHour = new Date(
-    new Date().toLocaleString("en-US", { timeZone: "Asia/Ho_Chi_Minh" })
-  ).getHours();
+  const initialNow = Date.now();
+  const currentHour = Number(new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", hourCycle: "h23",
+  }).format(initialNow));
 
   const greetingKind =
     currentHour >= 12 && currentHour < 18
@@ -72,10 +73,7 @@ export default async function HomePage() {
 
   const fullName = user.user_metadata?.full_name as string | undefined;
   
-  const [assignments, schedules] = await Promise.all([
-    fetchAssignmentsWithHistory(user.id, fullName),
-    fetchStudentWeeklySchedule(user.id),
-  ]);
+  const assignments = await fetchAssignmentsWithHistory(user.id, fullName);
 
   return (
     <div className="min-h-screen bg-[#f5f5f7] dark:bg-[#0a0a0a] flex flex-col justify-between">
@@ -83,10 +81,9 @@ export default async function HomePage() {
         <HeaderBar studentName={fullName} />
         <HomeTabs
           assignments={assignments}
-          schedules={schedules}
           studentName={fullName}
           greeting={greeting}
-          greetingKind={greetingKind}
+          initialNow={initialNow}
         />
       </main>
       <Footer />

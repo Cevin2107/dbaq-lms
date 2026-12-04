@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
     let successCount = 0;
     let failedCount = 0;
 
-    // 3. For each registration, delete old event if any and create new event for current month
+    // Replace the event only if the registration still points to the same slot and event.
     for (const reg of registrations as any[]) {
       const studentName = reg.student_profiles?.full_name || "Học sinh";
       const sched = reg.available_schedules;
@@ -60,16 +60,6 @@ export async function POST(req: NextRequest) {
 
       if (!sched || !shift) continue;
 
-      // Delete old Google Calendar event if existed
-      if (reg.google_calendar_event_id) {
-        try {
-          await deleteCalendarEvent(reg.google_calendar_event_id);
-        } catch (calErr) {
-          console.warn(`Could not delete previous calendar event ${reg.google_calendar_event_id}:`, calErr);
-        }
-      }
-
-      // Create new event for targetMonth / targetYear
       try {
         const newEventId = await createCalendarEvent(
           studentName,
@@ -81,10 +71,24 @@ export async function POST(req: NextRequest) {
         );
 
         if (newEventId) {
-          // Update registration with new event ID
-          await (supabaseAdmin.from("schedule_registrations") as any)
+          const update = (supabaseAdmin.from("schedule_registrations") as any)
             .update({ google_calendar_event_id: newEventId })
-            .eq("id", reg.id);
+            .eq("id", reg.id)
+            .eq("available_schedule_id", sched.id);
+          const { data, error } = await (reg.google_calendar_event_id
+            ? update.eq("google_calendar_event_id", reg.google_calendar_event_id)
+            : update.is("google_calendar_event_id", null)).select("id").maybeSingle();
+          if (error || !data) {
+            await deleteCalendarEvent(newEventId);
+            if (error) throw error;
+            failedCount++;
+            continue;
+          }
+          if (reg.google_calendar_event_id) {
+            await deleteCalendarEvent(reg.google_calendar_event_id).catch((error) => {
+              console.warn(`Could not delete previous calendar event ${reg.google_calendar_event_id}:`, error);
+            });
+          }
           successCount++;
         } else {
           failedCount++;

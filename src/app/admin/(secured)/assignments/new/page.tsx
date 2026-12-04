@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { ArrowLeft, BookOpen, Clock, Settings2, Target, EyeOff, LayoutTemplate, Users } from "lucide-react";
+import { ArrowLeft, BookOpen, Clock, Settings2, Target, EyeOff, LayoutTemplate } from "lucide-react";
 
 const SUBJECT_OPTIONS = ["Toán học", "Vật lý", "Hóa học", "Ngữ văn", "Tiếng Anh", "Lịch sử", "Địa lý", "Sinh học", "Tin học", "GDCD"];
 const GRADE_OPTIONS = Array.from({ length: 12 }, (_, i) => `Lớp ${i + 1}`);
@@ -21,26 +22,6 @@ export default function NewAssignmentPage() {
   const [gradeSelect, setGradeSelect] = useState<string>(GRADE_OPTIONS[0]);
   const [gradeCustom, setGradeCustom] = useState("");
   const [hideScore, setHideScore] = useState(false);
-
-  const [students, setStudents] = useState<Array<{id: string; full_name: string}>>([]);
-  const [assignedIds, setAssignedIds] = useState<string[]>([]);
-  const [loadingStudents, setLoadingStudents] = useState(true);
-
-  useEffect(() => {
-    fetch("/api/admin/students")
-      .then(res => res.json())
-      .then(data => {
-        if (data.students) {
-          setStudents(data.students);
-          setAssignedIds(data.students.map((s: any) => s.id)); // Default assign to all
-        }
-        setLoadingStudents(false);
-      })
-      .catch(err => {
-        console.error(err);
-        setLoadingStudents(false);
-      });
-  }, []);
 
   const resolveSubjectAndGrade = () => {
     const resolvedSubject = subjectSelect === CUSTOM_VALUE ? subjectCustom.trim() : subjectSelect;
@@ -84,7 +65,7 @@ export default function NewAssignmentPage() {
       durationMinutes: parseInt(formData.get("durationMinutes") as string) || undefined,
       totalScore: parseFloat(formData.get("totalScore") as string) || 10,
       hideScore,
-      assignedIds,
+      isHidden: true,
     };
 
     try {
@@ -96,7 +77,7 @@ export default function NewAssignmentPage() {
 
       if (res.ok) {
         const result = await res.json();
-        router.push(`/admin/assignments/${result.id}`);
+        router.push(`/admin/assignments/${result.id}?tab=questions`);
       } else {
         const text = await res.text();
         try {
@@ -114,27 +95,8 @@ export default function NewAssignmentPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 py-5 pb-20 animate-fade-in sm:space-y-6 sm:px-6 sm:py-7 md:px-8 md:py-8 lg:pb-8">
-      {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-[1.75rem] border border-white/80 bg-white/80 p-5 shadow-[0_8px_30px_rgba(0,0,0,0.04)] backdrop-blur-2xl dark:border-white/10 dark:bg-[#18181b]/80 dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] sm:rounded-[2rem] sm:p-8 md:p-10">
-        <div className="absolute top-0 right-0 -mt-16 -mr-16 w-72 h-72 bg-gradient-to-br from-blue-400/15 to-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="space-y-2">
-            <Link href="/admin/assignments">
-              <Button variant="ghost" size="sm" className="mb-2 -ml-2 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold active:scale-95 transition-all">
-                 <ArrowLeft className="h-4 w-4 mr-1.5" />
-                 Quay lại danh sách
-              </Button>
-            </Link>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#1d1d1f] dark:text-white tracking-tight">
-              Tạo bài tập mới
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-xl leading-relaxed">
-              Cấu hình thông tin cơ bản trước khi biên soạn ngân hàng câu hỏi và barem chấm điểm chi tiết.
-            </p>
-          </div>
-        </div>
-      </div>
+    <div className={adminPageStyle}>
+      <AdminPageHeader title="Tạo bài tập" description="Sau khi lưu thông tin, bạn sẽ chuyển sang bước soạn câu hỏi." back={{ href: "/admin/assignments", label: "Bài tập" }} />
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {errorObj && (
@@ -144,8 +106,8 @@ export default function NewAssignmentPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
+        <div className="grid grid-cols-1 gap-6">
+          <div className="space-y-6">
             {/* Thông tin cơ bản */}
             <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-6 sm:p-8">
               <div className="flex items-center gap-3 border-b border-black/5 dark:border-white/5 pb-4 mb-6">
@@ -298,58 +260,11 @@ export default function NewAssignmentPage() {
             </div>
           </div>
 
-          <div className="lg:col-span-1">
-            <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-6 sm:p-7 h-full max-h-[650px] flex flex-col">
-              <div className="flex items-center justify-between border-b border-black/5 dark:border-white/5 pb-4 mb-4 shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
-                    <Users className="h-5 w-5" />
-                  </div>
-                  <h2 className="text-base sm:text-[17px] font-bold text-slate-900 dark:text-white tracking-[-0.01em]">
-                    Giao bài
-                  </h2>
-                </div>
-                <Button 
-                  type="button" 
-                  variant="ghost" 
-                  size="sm" 
-                  onClick={() => setAssignedIds(assignedIds.length === students.length ? [] : students.map(s => s.id))}
-                  className="text-xs h-8 px-3 text-[#0066cc] dark:text-blue-400 bg-blue-500/10 hover:bg-blue-500/15 rounded-full font-bold active:scale-95 transition-all"
-                >
-                  {assignedIds.length === students.length ? "Bỏ chọn" : "Chọn tất cả"}
-                </Button>
-              </div>
-              
-              <div className="flex-1 overflow-y-auto pr-1 space-y-1.5 custom-scrollbar min-h-[300px]">
-                {loadingStudents ? (
-                  <div className="text-xs text-slate-400 text-center py-8 animate-pulse">Đang nạp danh sách học sinh...</div>
-                ) : students.length === 0 ? (
-                  <div className="text-xs text-slate-400 text-center py-8 bg-slate-50 dark:bg-white/5 rounded-2xl">Chưa có học sinh nào.</div>
-                ) : (
-                  students.map(s => (
-                    <label key={s.id} className="flex items-center gap-3 p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-white/5 border border-transparent hover:border-black/5 dark:hover:border-white/10 cursor-pointer transition">
-                      <input
-                        type="checkbox"
-                        checked={assignedIds.includes(s.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) setAssignedIds(prev => [...prev, s.id]);
-                          else setAssignedIds(prev => prev.filter(id => id !== s.id));
-                        }}
-                        className="h-4 w-4 rounded-md border-slate-300 dark:border-white/20 text-[#0066cc] focus:ring-[#0066cc]"
-                      />
-                      <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">{s.full_name}</span>
-                    </label>
-                  ))
-                )}
-              </div>
-              <div className="pt-4 mt-2 border-t border-black/5 dark:border-white/5 text-xs text-slate-500 dark:text-slate-400 text-center shrink-0">
-                Đã chọn <span className="font-extrabold text-[#0066cc] dark:text-blue-400">{assignedIds.length}</span> học sinh
-              </div>
-            </div>
-          </div>
         </div>
 
-        <div className="fixed bottom-0 left-0 right-0 z-20 flex items-center justify-end gap-3 p-4 border-t border-black/10 dark:border-white/10 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl shadow-lg md:static md:shadow-none md:border-0 md:bg-transparent md:p-0">
+        <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">Bài được lưu ở trạng thái ẩn. Bạn sẽ chọn học sinh ở bước Giao bài.</p>
+
+        <div className="flex items-center justify-end gap-3 p-4 border-t border-black/10 dark:border-white/10 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl shadow-lg md:static md:shadow-none md:border-0 md:bg-transparent md:p-0">
            <Link href="/admin/assignments">
              <Button type="button" variant="secondary" className="px-6 rounded-full bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-xs font-bold active:scale-95 transition-all">
                Hủy bỏ

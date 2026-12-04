@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { getStudentReturnPath } from '@/lib/studentReturnPath'
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -75,15 +76,15 @@ export async function middleware(request: NextRequest) {
     // Redirect unauthenticated users to login
     const url = request.nextUrl.clone()
     url.pathname = '/login'
-    url.searchParams.set('redirectedFrom', pathname)
+    url.search = ''
+    url.searchParams.set('redirectedFrom', pathname + request.nextUrl.search)
     return NextResponse.redirect(url)
   }
 
   if (user && (pathname === '/login' || pathname === '/signup')) {
     // Redirect authenticated users away from login/signup
-    const url = request.nextUrl.clone()
-    url.pathname = '/'
-    return NextResponse.redirect(url)
+    const returnPath = getStudentReturnPath(request.nextUrl.searchParams.get('redirect') ?? request.nextUrl.searchParams.get('redirectedFrom'))
+    return NextResponse.redirect(new URL(returnPath, request.nextUrl.origin))
   }
 
   return supabaseResponse
