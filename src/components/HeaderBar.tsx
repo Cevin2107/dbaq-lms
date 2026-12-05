@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { ChevronDown, LogOut, ShieldCheck, User } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { LocalTabLink } from "@/components/ui/LocalTabLink";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 export function HeaderBar({ studentName }: { studentName?: string }) {
   const router = useRouter();
+  const HomeLink = usePathname() === "/" ? LocalTabLink : Link;
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState("");
 
@@ -32,10 +34,10 @@ export function HeaderBar({ studentName }: { studentName?: string }) {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-50 px-4 pt-3 sm:px-6 md:px-8">
       <header className="pointer-events-auto mx-auto flex min-h-14 max-w-[1440px] items-center justify-between gap-3 rounded-2xl border border-white/60 bg-white/85 px-3 py-1 shadow-glass backdrop-blur-xl dark:border-white/10 dark:bg-[#1d1d1f]/90 sm:px-5">
-        <Link href="/" className="flex min-w-0 items-center gap-2.5 font-semibold text-slate-950 hover:text-[#0066cc] dark:text-white">
+        <HomeLink href="/" className="flex min-w-0 items-center gap-2.5 font-semibold text-slate-950 hover:text-[#0066cc] dark:text-white">
           <BrandLogo size="sm" />
           <span className="truncate text-sm">DBAQ LMS</span>
-        </Link>
+        </HomeLink>
         <div className="flex shrink-0 items-center gap-1.5">
           <ThemeToggle />
           <details className="relative">

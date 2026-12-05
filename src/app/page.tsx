@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { HeaderBar } from "@/components/HeaderBar";
 import { Footer } from "@/components/Footer";
+import { AssignmentList } from "@/components/AssignmentList";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import { HomeTabs } from "@/features/home/HomeTabs";
 import { fetchAssignmentsWithHistory } from "@/lib/supabaseHelpers";
 
@@ -26,6 +29,15 @@ export const metadata: Metadata = {
     ],
   },
 };
+
+async function HomeAssignments({ studentId, studentName, initialNow }: {
+  studentId: string;
+  studentName?: string;
+  initialNow: number;
+}) {
+  const assignments = await fetchAssignmentsWithHistory(studentId, studentName);
+  return <AssignmentList assignments={assignments} initialNow={initialNow} />;
+}
 
 export default async function HomePage() {
   const cookieStore = await cookies();
@@ -72,18 +84,21 @@ export default async function HomePage() {
         : "Chào buổi sáng";
 
   const fullName = user.user_metadata?.full_name as string | undefined;
-  
-  const assignments = await fetchAssignmentsWithHistory(user.id, fullName);
 
   return (
     <div className="min-h-screen bg-[#f5f5f7] dark:bg-[#0a0a0a] flex flex-col justify-between">
       <main className="relative pt-24 sm:pt-28 flex-1">
         <HeaderBar studentName={fullName} />
         <HomeTabs
-          assignments={assignments}
+          key={user.id}
+          studentId={user.id}
           studentName={fullName}
           greeting={greeting}
-          initialNow={initialNow}
+          assignments={
+            <Suspense fallback={<PanelLoading label="Đang tải bài tập…" />}>
+              <HomeAssignments studentId={user.id} studentName={fullName} initialNow={initialNow} />
+            </Suspense>
+          }
         />
       </main>
       <Footer />

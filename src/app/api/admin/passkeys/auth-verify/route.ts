@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { getPasskeyRelyingParty, PASSKEY_CHALLENGE_COOKIE } from "@/lib/passkeys";
+import { getPasskeyAuthChallengeCookie, getPasskeyRelyingParty, PASSKEY_CHALLENGE_COOKIE } from "@/lib/passkeys";
 import { verifyAuthenticationResponse } from "@simplewebauthn/server";
 import { isoBase64URL } from "@simplewebauthn/server/helpers";
 import { generateToken } from "@/lib/adminAuth";
@@ -8,13 +8,25 @@ import { generateToken } from "@/lib/adminAuth";
 export async function POST(req: NextRequest) {
   const startTime = Date.now();
   console.log("[Passkey Auth Verify] Request received.");
-  const challenge = req.cookies.get(PASSKEY_CHALLENGE_COOKIE.auth)?.value;
-  if (!challenge) {
-    return NextResponse.json({ error: "Missing challenge" }, { status: 400 });
-  }
-
   try {
     const body = await req.json();
+    const requestedChallenge = body?.challenge;
+    let cookieName = requestedChallenge === undefined
+      ? PASSKEY_CHALLENGE_COOKIE.auth
+      : getPasskeyAuthChallengeCookie(requestedChallenge);
+    if (!cookieName) return NextResponse.json({ error: "Yêu cầu Passkey không hợp lệ." }, { status: 400 });
+
+    let challenge = req.cookies.get(cookieName)?.value;
+    // Support a client whose options request reached a previous deployment.
+    if (!challenge && requestedChallenge !== undefined &&
+        req.cookies.get(PASSKEY_CHALLENGE_COOKIE.auth)?.value === requestedChallenge) {
+      cookieName = PASSKEY_CHALLENGE_COOKIE.auth;
+      challenge = req.cookies.get(cookieName)?.value;
+    }
+    if (!challenge || (requestedChallenge !== undefined && challenge !== requestedChallenge)) {
+      return NextResponse.json({ error: "Yêu cầu Passkey đã hết hạn. Vui lòng thử lại." }, { status: 400 });
+    }
+
     const assertionResponse = body?.assertionResponse;
     const credentialId = assertionResponse?.id;
 
@@ -76,7 +88,7 @@ export async function POST(req: NextRequest) {
       path: "/",
     });
 
-    response.cookies.set(PASSKEY_CHALLENGE_COOKIE.auth, "", {
+    response.cookies.set(cookieName, "", {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",

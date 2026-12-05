@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { formatVietnamTime } from "@/utils/date";
 import { getSessionDurationSeconds } from "@/lib/sessionTime";
 import { useToast } from "@/components/ui/Toast";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import { StudentWorkReview } from "./StudentWorkReview";
 import { studentReviewKey } from "./useStudentReview";
 import { 
@@ -12,7 +13,6 @@ import {
   Clock, 
   CheckCircle2, 
   AlertCircle, 
-  RefreshCw, 
   User, 
   Eye, 
   Search,
@@ -211,12 +211,7 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
       {isError ? (
         <p role="alert" className="rounded-2xl border border-rose-200 p-4 text-sm dark:border-rose-900">Không tải được các phiên làm bài. Hãy bấm Làm mới phiên làm bài.</p>
       ) : isLoading ? (
-        <div className="relative overflow-hidden rounded-[2.5rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-12">
-          <div className="flex flex-col items-center justify-center">
-            <RefreshCw className="h-10 w-10 text-[#0066cc] animate-spin mb-4" />
-            <p className="text-slate-600 dark:text-slate-400 font-semibold text-xs sm:text-sm">Đang tải danh sách học sinh...</p>
-          </div>
-        </div>
+        <PanelLoading label="Đang tải danh sách học sinh…" />
       ) : filteredSessions.length === 0 ? (
         <div className="relative overflow-hidden rounded-[2.5rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-12 text-center">
           <div className="relative text-center">

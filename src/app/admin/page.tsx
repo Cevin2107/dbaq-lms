@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   Fingerprint,
@@ -12,33 +12,22 @@ import {
   Lock,
 } from "lucide-react";
 import { loginAdmin } from "@/lib/adminAuth";
-import { startAuthentication, browserSupportsWebAuthn } from "@simplewebauthn/browser";
+import { useAdminPasskey } from "@/components/auth/useAdminPasskey";
 import { Button } from "@/components/ui/Button";
 import { AdminFooter, AdminSignInHeader } from "@/features/admin/components/AdminChrome";
 
 export default function AdminLoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [passkeyError, setPasskeyError] = useState("");
-  const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const passkey = useAdminPasskey(true);
+  const passkeyLoading = passkey.busy;
   const [showPassword, setShowPassword] = useState(false);
-
-  useEffect(() => {
-    // Warm up the passkey API route to resolve Next.js dynamic compile and serverless cold starts
-    fetch("/api/admin/passkeys/auth-options")
-      .then((res) => {
-        if (res.ok) {
-          console.log("[Passkey Pre-warm] API route warmed up successfully.");
-        }
-      })
-      .catch((err) => console.warn("[Passkey Pre-warm] API route pre-warm failed:", err));
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setLoading(true);
     setError("");
-    setPasskeyError("");
+    passkey.clearError();
 
     const formData = new FormData(e.currentTarget);
     const result = await loginAdmin(formData);
@@ -48,81 +37,6 @@ export default function AdminLoginPage() {
       setLoading(false);
     }
   };
-
-  async function readJsonResponse(res: Response) {
-    const contentType = res.headers.get("content-type") || "";
-    if (contentType.includes("application/json")) {
-      return res.json();
-    }
-    const text = await res.text();
-    return text ? { error: text } : {};
-  }
-
-  async function handlePasskeyLogin() {
-    setPasskeyLoading(true);
-    setPasskeyError("");
-    setError("");
-
-    try {
-      if (!browserSupportsWebAuthn()) {
-        throw new Error("Trình duyệt này không hỗ trợ Passkey. Vui lòng mở bằng Safari hoặc Chrome, hoặc đăng nhập bằng mật khẩu.");
-      }
-
-      const optionsAbort = new AbortController();
-      const optionsTimeout = setTimeout(() => optionsAbort.abort(), 12000);
-      let optionsRes: Response;
-      try {
-        optionsRes = await fetch("/api/admin/passkeys/auth-options", {
-          method: "POST",
-          signal: optionsAbort.signal,
-        });
-      } finally {
-        clearTimeout(optionsTimeout);
-      }
-
-      const options = await readJsonResponse(optionsRes);
-      if (!optionsRes.ok) {
-        throw new Error(options.error || "Không thể tạo yêu cầu xác thực");
-      }
-
-      const assertionResponse = await startAuthentication({ optionsJSON: options });
-
-      const verifyAbort = new AbortController();
-      const verifyTimeout = setTimeout(() => verifyAbort.abort(), 12000);
-      let verifyRes: Response;
-      try {
-        verifyRes = await fetch("/api/admin/passkeys/auth-verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ assertionResponse }),
-          signal: verifyAbort.signal,
-        });
-      } finally {
-        clearTimeout(verifyTimeout);
-      }
-
-      const verifyData = await readJsonResponse(verifyRes);
-      if (!verifyRes.ok) {
-        console.error("Passkey Verify Error Detail:", verifyData);
-        throw new Error(verifyData.error || "Không thể xác thực passkey");
-      }
-
-      window.location.assign("/admin/dashboard");
-    } catch (err: any) {
-      console.error("Passkey exception:", err);
-      let userMsg = err?.message || "Đăng nhập bằng passkey thất bại";
-      if (err?.name === "AbortError") {
-        userMsg = "Kết nối máy chủ bị quá hạn (hơn 12s). Vui lòng thử lại hoặc đăng nhập bằng mật khẩu.";
-      } else if (err?.name === "NotAllowedError") {
-        userMsg = "Đã hủy xác thực sinh trắc học hoặc thiết bị chưa lưu khóa cho trang web này.";
-      } else if (err?.name === "SecurityError") {
-        userMsg = "Tên miền hiện tại không khớp với khóa Passkey đã lưu.";
-      }
-      setPasskeyError(userMsg);
-    } finally {
-      setPasskeyLoading(false);
-    }
-  }
 
   return (
     <div className="min-h-screen bg-[#f5f5f7] dark:bg-black text-slate-900 dark:text-slate-100 flex flex-col justify-between relative overflow-hidden selection:bg-[#0066cc]/20 selection:text-[#0066cc]">
@@ -169,9 +83,9 @@ export default function AdminLoginPage() {
                 {error}
               </div>
             )}
-            {passkeyError && (
+            {passkey.error && (
               <div className="mb-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 p-3.5 text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-                {passkeyError}
+                {passkey.error}
               </div>
             )}
 
@@ -221,12 +135,15 @@ export default function AdminLoginPage() {
             <div className="mt-5 pt-5 border-t border-black/[0.05] dark:border-white/5">
               <button
                 type="button"
-                onClick={handlePasskeyLogin}
+                onClick={() => { setError(""); void passkey.signIn(); }}
+                onPointerEnter={passkey.prepare}
+                onFocus={passkey.prepare}
+                aria-busy={passkeyLoading}
                 disabled={passkeyLoading || loading}
                 className="w-full h-12 flex items-center justify-center gap-2 rounded-full border border-black/[0.06] dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.04] text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 transition-all duration-300 ease-spring hover:border-[#0066cc]/30 hover:bg-[#0066cc]/10 hover:text-[#0066cc] dark:hover:text-[#2997ff] hover:-translate-y-0.5 active:scale-95 disabled:opacity-50"
               >
                 <Fingerprint className={`h-4 w-4 ${passkeyLoading ? "animate-pulse text-[#0066cc]" : ""}`} />
-                <span>{passkeyLoading ? "Đang xác thực Passkey..." : "Đăng nhập nhanh bằng Passkey"}</span>
+                <span>{passkey.status || "Đăng nhập nhanh bằng Passkey"}</span>
               </button>
             </div>
 

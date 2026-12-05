@@ -132,6 +132,11 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   const [feedbacks, setFeedbacks] = useState<Record<string, QuestionFeedback>>({});
   const [startTime] = useState(Date.now());
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [sessionError, setSessionError] = useState(false);
+  const [draftReady, setDraftReady] = useState(false);
+  const submitInFlight = useRef(false);
+  const hasAutoSubmitted = useRef(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const autoAdvanceTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -189,30 +194,34 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
           }).catch(() => {});
         }
 
+        if (!activeSessionId) {
+          setSessionError(true);
+          return;
+        }
+        setSessionError(false);
+
         // Restore draft answers if available
         if (activeSessionId && !hasLoadedDraftRef.current) {
           hasLoadedDraftRef.current = true;
-          let loadedDraft: Record<string, string> | null = null;
+          let loadedDraft: Record<string, string> = {};
           try {
-            const draftRes = await fetch(`/api/student-sessions/${activeSessionId}/draft`);
+            const draftRes = await fetch(`/api/student-sessions/${activeSessionId}/draft`, { signal: AbortSignal.timeout(6000) });
             if (draftRes.ok) {
               const draftData = await draftRes.json();
-              if (draftData.draftAnswers && Object.keys(draftData.draftAnswers).length > 0) {
-                loadedDraft = draftData.draftAnswers;
-              }
+              loadedDraft = Object.fromEntries(Object.entries(draftData.draftAnswers ?? {}).filter(
+                (entry): entry is [string, string] => entry[0] !== "__sessionMeta" && typeof entry[1] === "string",
+              ));
             }
-          } catch {}
-
-          if (!loadedDraft) {
-            try {
-              const localSaved = localStorage.getItem(draftKey);
-              if (localSaved) {
-                const parsed = JSON.parse(localSaved);
-                if (parsed?.answers && Object.keys(parsed.answers).length > 0) {
-                  loadedDraft = parsed.answers;
-                }
-              }
-            } catch {}
+          } catch (err) {
+            console.warn("Using local quiz draft", err);
+          }
+          try {
+            const parsed = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+            if (parsed?.answers && (!parsed.sessionId || parsed.sessionId === activeSessionId)) {
+              loadedDraft = { ...loadedDraft, ...parsed.answers };
+            }
+          } catch (err) {
+            console.warn("Unable to read local quiz draft", err);
           }
 
           if (loadedDraft && Object.keys(loadedDraft).length > 0) {
@@ -249,9 +258,11 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
               setCurrentIndex(Math.max(0, preparedQuestions.length - 1));
             }
           }
+          setDraftReady(true);
         }
       } catch (err) {
         console.error("Failed to init or resume session:", err);
+        setSessionError(true);
       }
     };
 
@@ -276,13 +287,17 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   // Submit handler
   const handleFinish = useCallback(
     async (finalAnswers: Record<string, string>) => {
-      if (submitting) return;
+      if (!draftReady || submitInFlight.current) return;
+      submitInFlight.current = true;
       setSubmitting(true);
+      setSubmitError("");
+      let submitted = false;
       try {
         const durationSeconds = Math.max(1, Math.floor((Date.now() - startTime) / 1000));
         const res = await fetch("/api/submissions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(20_000),
           body: JSON.stringify({
             assignmentId: assignment.id,
             studentName: studentName || "Học sinh",
@@ -292,32 +307,28 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
             durationSeconds,
           }),
         });
-        const data = await res.json();
-        if (res.ok && data.submissionId) {
-          let correct = 0;
-          for (const q of preparedQuestions) {
-            const ans = finalAnswers[q.id];
-            const expected = (q.answerKey || "").trim().toUpperCase();
-            if (ans && ans.toUpperCase() === expected) {
-              correct++;
-            }
-          }
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.submissionId) {
+          submitted = true;
           try {
             localStorage.removeItem(draftKey);
             localStorage.removeItem(`session-${assignment.id}`);
           } catch {}
           // Chuyển hướng trực tiếp sang trang Result chi tiết
-          router.push(`/assignments/${assignment.id}/result?sid=${data.submissionId}`);
+          router.push(`/assignments/${assignment.id}/result?sid=${encodeURIComponent(data.submissionId)}`);
         } else {
-          setSubmitting(false);
-          alert(data.error || "Có lỗi khi nộp bài. Vui lòng thử lại.");
+          setSubmitError(res.status < 500 && data?.error ? data.error : "Chưa nộp được bài. Hãy kiểm tra kết nối rồi thử nộp lại.");
         }
-      } catch (err) {
-        setSubmitting(false);
-        alert("Lỗi kết nối khi nộp bài. Vui lòng thử lại.");
+      } catch {
+        setSubmitError("Chưa nộp được bài. Hãy kiểm tra kết nối rồi thử nộp lại.");
+      } finally {
+        if (!submitted) {
+          submitInFlight.current = false;
+          setSubmitting(false);
+        }
       }
     },
-    [assignment.id, studentName, sessionId, startTime, submitting, draftKey, router]
+    [assignment.id, studentName, sessionId, startTime, draftReady, draftKey, router]
   );
 
   const handleRestartQuiz = () => {
@@ -329,6 +340,8 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     setFeedbacks({});
     setCurrentIndex(0);
     setSubmitting(false);
+    setSubmitError("");
+    hasAutoSubmitted.current = false;
     setShuffleKey((prev) => prev + 1);
     try {
       localStorage.removeItem(draftKey);
@@ -336,7 +349,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
         fetch(`/api/student-sessions/${sessionId}/draft`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ draftAnswers: {} }),
+          body: JSON.stringify({ draftAnswers: {}, reset: true }),
         }).catch(() => {});
       }
     } catch {}
@@ -347,10 +360,11 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
   // Time up auto finish
   useEffect(() => {
-    if (hasTimer && remaining === 0 && !submitting) {
-      handleFinish(answers);
+    if (hasTimer && remaining === 0 && draftReady && !hasAutoSubmitted.current) {
+      hasAutoSubmitted.current = true;
+      void handleFinish(answers);
     }
-  }, [hasTimer, remaining, submitting, answers, handleFinish]);
+  }, [hasTimer, remaining, draftReady, answers, handleFinish]);
 
   // Exit handlers
   const handleExitClick = (e: React.MouseEvent) => {
@@ -453,7 +467,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
   // Choice selection
   const handleSelectOption = (choiceLetter: string) => {
-    if (!currentQ || currentFeedback || submitting) return;
+    if (!currentQ || currentFeedback || submitting || !draftReady || (hasTimer && remaining === 0)) return;
 
     // Retrieve correct display choice from questionOptionsMap
     const questionConfig = questionOptionsMap[currentQ.id];
@@ -476,12 +490,12 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
     // Save draft locally and to server immediately
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ answers: nextAnswers }));
+      localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers: nextAnswers }));
       if (sessionId) {
         fetch(`/api/student-sessions/${sessionId}/draft`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ draftAnswers: nextAnswers }),
+          body: JSON.stringify({ draftAnswers: { [currentQ.id]: originalLetter } }),
         }).catch(() => {});
       }
     } catch {}
@@ -626,6 +640,18 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
       {/* Main interactive question area */}
       <main className="flex-1 max-w-[1000px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 flex flex-col justify-center">
+        {sessionError && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-rose-50 p-4 dark:bg-rose-950/40">
+            <p role="alert" className="text-sm font-semibold text-rose-700 dark:text-rose-300">Chưa kết nối được phiên làm bài.</p>
+            <Button variant="brand" type="button" onClick={() => window.location.reload()}>Tải lại quiz</Button>
+          </div>
+        )}
+        {submitError && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-rose-50 p-4 dark:bg-rose-950/40">
+            <p role="alert" className="text-sm font-semibold text-rose-700 dark:text-rose-300">{submitError}</p>
+            <Button variant="brand" type="button" disabled={submitting} onClick={() => void handleFinish(answers)}>Thử nộp lại</Button>
+          </div>
+        )}
         {/* Question Card */}
         <div className="relative rounded-[2.5rem] bg-white/90 dark:bg-[#18181b]/90 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-6 sm:p-10 mb-6 transition-all animate-fade-in min-w-0 max-w-full overflow-hidden">
           {/* Question Index Badge */}
@@ -689,7 +715,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
                 key={opt.letter}
                 type="button"
                 role="button"
-                disabled={isAnswered || submitting}
+                disabled={isAnswered || submitting || !draftReady || (hasTimer && remaining === 0)}
                 onClick={() => handleSelectOption(opt.letter)}
                 className={clsx(
                   "group relative flex items-start gap-3.5 p-4 sm:p-5 rounded-[2rem] border backdrop-blur-xl text-left transition-all duration-300 w-full min-h-[68px] h-auto select-text active:scale-[0.99] outline-none",

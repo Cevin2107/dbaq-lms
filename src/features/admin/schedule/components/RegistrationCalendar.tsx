@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import {
-  DAYS, type Shift, type AvailableSchedule, type StudentLimit, type StudentRegistration,
+  DAYS, type Shift, type AvailableSchedule, type StudentLimit, type StudentRegistration, type RegistrationMove,
 } from "@/features/admin/schedule/lib/registrationTypes";
 
 type Card = { studentId: string; name: string; registration: StudentRegistration };
 type Editor = { studentId: string; day: number; scheduleId: string; card?: Card; emptySlot?: AvailableSchedule };
-type DragPreview = { card: Card; x: number; y: number; target?: string; trash: boolean };
+type DragPreview = { card: Card; target?: string; trash: boolean };
 
 interface Props {
   shifts: Shift[];
@@ -18,6 +18,7 @@ interface Props {
   students: StudentLimit[];
   registrations: Record<string, StudentRegistration[]>;
   onRefresh: () => Promise<void>;
+  onMoveConfirmed: (move: RegistrationMove) => void;
   filter: string;
   onFilterChange: (studentId: string) => void;
   onOpenProxy: () => void;
@@ -33,13 +34,14 @@ const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 export function RegistrationCalendar({
-  shifts, schedules, students, registrations, onRefresh, filter, onFilterChange, onOpenProxy, onOpenSettings,
+  shifts, schedules, students, registrations, onRefresh, onMoveConfirmed, filter, onFilterChange, onOpenProxy, onOpenSettings,
 }: Props) {
   const [nameOrder, setNameOrder] = useState("asc");
   const [timeOrder, setTimeOrder] = useState("asc");
-  const [now, setNow] = useState<Date | null>(null);
+  const [clockMinute, setClockMinute] = useState<number | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [preview, setPreview] = useState<DragPreview | null>(null);
+  const [pendingMove, setPendingMove] = useState<RegistrationMove | null>(null);
   const [busy, setBusy] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
@@ -48,12 +50,19 @@ export function RegistrationCalendar({
   const viewport = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const cancelDrag = useRef<(() => void) | null>(null);
+  const ghost = useRef<HTMLDivElement>(null);
+  const ghostPosition = useRef("");
 
   useEffect(() => {
-    setNow(new Date());
-    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    let timer: number;
+    function updateClock() {
+      const now = Date.now();
+      setClockMinute(Math.floor(now / 60_000));
+      timer = window.setTimeout(updateClock, 60_000 - now % 60_000);
+    }
+    updateClock();
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       cancelDrag.current?.();
     };
   }, []);
@@ -62,28 +71,39 @@ export function RegistrationCalendar({
     if (editor && !dialog.current?.open) dialog.current?.showModal();
   }, [editor]);
 
-  const sortedStudents = [...students].sort((a, b) =>
-    a.full_name.localeCompare(b.full_name, "vi") * (nameOrder === "asc" ? 1 : -1));
-  const studentNames = new Map(students.map((student) => [student.id, student.full_name]));
-  const cards = new Map<string, Card>();
-  for (const [studentId, entries] of Object.entries(registrations)) {
-    for (const registration of entries) {
-      cards.set(registration.available_schedule_id, {
-        registration, studentId, name: studentNames.get(studentId) ?? "Học sinh",
-      });
+  const sortedStudents = useMemo(() => [...students].sort((a, b) =>
+    a.full_name.localeCompare(b.full_name, "vi") * (nameOrder === "asc" ? 1 : -1)), [students, nameOrder]);
+  const cards = useMemo(() => {
+    const studentNames = new Map(students.map((student) => [student.id, student.full_name]));
+    const next = new Map<string, Card>();
+    for (const [studentId, entries] of Object.entries(registrations)) {
+      for (const registration of entries) {
+        next.set(registration.available_schedule_id, {
+          registration, studentId, name: studentNames.get(studentId) ?? "Học sinh",
+        });
+      }
     }
-  }
-  const chronological = [...shifts].sort((a, b) => a.start_time.localeCompare(b.start_time));
+    if (pendingMove) {
+      const source = next.get(pendingMove.from.available_schedule_id);
+      if (source?.registration.registration_id === pendingMove.from.registration_id) {
+        next.delete(pendingMove.from.available_schedule_id);
+        next.set(pendingMove.to.available_schedule_id, { ...source, registration: pendingMove.to });
+      }
+    }
+    return next;
+  }, [students, registrations, pendingMove]);
+  const chronological = useMemo(() => [...shifts].sort((a, b) => a.start_time.localeCompare(b.start_time)), [shifts]);
   const rows = timeOrder === "asc" ? chronological : [...chronological].reverse();
-  const shiftById = new Map(shifts.map((shift) => [shift.id, shift]));
-  const slots = new Map(schedules.map((slot) => [`${slot.day_of_week}-${slot.shift_id}`, slot]));
-  const dayOptions = chronological.map((shift) => {
-    const slot = slots.get(`${editor?.day}-${shift.id}`);
-    const current = slot?.id === editor?.card?.registration.available_schedule_id && Boolean(slot);
+  const shiftById = useMemo(() => new Map(shifts.map((shift) => [shift.id, shift])), [shifts]);
+  const slots = useMemo(() => new Map(schedules.map((slot) => [`${slot.day_of_week}-${slot.shift_id}`, slot])), [schedules]);
+  const dayOptions = editor ? chronological.map((shift) => {
+    const slot = slots.get(`${editor.day}-${shift.id}`);
+    const current = Boolean(slot && slot.id === editor.card?.registration.available_schedule_id);
     const occupied = slot && cards.has(slot.id) && !current;
     return { slot, shift, status: !slot ? "Chưa mở" : current ? "Ca hiện tại" : occupied ? "Đã có học sinh" : "Ca trống", selectable: Boolean(slot && !occupied) };
-  });
+  }) : [];
 
+  const now = clockMinute === null ? null : new Date(clockMinute * 60_000);
   const time = now ? clock.formatToParts(now) : [];
   const part = (name: Intl.DateTimeFormatPartTypes) => time.find(({ type }) => type === name)?.value;
   const today = weekdays.indexOf(part("weekday") ?? "") + 2;
@@ -130,6 +150,14 @@ export function RegistrationCalendar({
       setEditor(null);
       return;
     }
+    const destination = schedules.find((slot) => slot.id === scheduleId);
+    const shift = destination && shiftById.get(destination.shift_id);
+    if (!destination || !shift) return;
+    const move = card && {
+      studentId,
+      from: card.registration,
+      to: { ...card.registration, available_schedule_id: destination.id, day_of_week: destination.day_of_week, shift },
+    };
     await updateCalendar("/api/admin/schedule-registrations", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -140,7 +168,7 @@ export function RegistrationCalendar({
           fromScheduleId: card.registration.available_schedule_id,
         },
       }),
-    }, card ? "Đã chuyển ca học." : "Đã thêm lịch học.");
+    }, card ? "Đã chuyển ca học." : "Đã thêm lịch học.", move);
   }
 
   async function removeRegistration(card: Card) {
@@ -166,27 +194,34 @@ export function RegistrationCalendar({
     return updateCalendar(`/api/admin/available-schedules?${query}`, { method: "DELETE" }, "Đã đóng ca trống.");
   }
 
-  async function updateCalendar(url: string, options: RequestInit, successMessage: string) {
+  async function updateCalendar(url: string, options: RequestInit, successMessage: string, move?: RegistrationMove) {
     if (pending.current || needsRefresh) return;
     pending.current = true;
     setBusy(true);
+    if (move) setPendingMove(move);
     setNotice(null);
     setEditorError("");
     try {
       const response = await fetch(url, options);
       const result = await response.json();
       if (!response.ok) {
+        setPendingMove(null);
         const message = result.error || "Không thể lưu ca học.";
         if (editor) setEditorError(message);
         else setNotice({ text: message, error: true });
         if (response.status === 404 || response.status === 409) await refreshCalendar();
         return;
       }
+      if (move) {
+        onMoveConfirmed(move);
+        setPendingMove(null);
+      }
       setEditor(null);
       if (await refreshCalendar()) {
         setNotice({ text: result.warning || successMessage, error: Boolean(result.warning) });
       }
     } catch {
+      setPendingMove(null);
       const message = "Mất kết nối khi lưu. Đang kiểm tra lại lịch.";
       if (editor) setEditorError(message);
       else setNotice({ text: message, error: true });
@@ -198,7 +233,7 @@ export function RegistrationCalendar({
   }
 
   function startDrag(event: ReactPointerEvent<HTMLElement>, card: Card) {
-    if (disabled || event.button !== 0 || !event.isPrimary) return;
+    if (disabled || pending.current || event.button !== 0 || !event.isPrimary) return;
     cancelDrag.current?.();
     const scroller = viewport.current;
     if (!scroller) return;
@@ -211,20 +246,28 @@ export function RegistrationCalendar({
     let x = originalX;
     let y = originalY;
     let active = false;
+    let movedHorizontally = false;
     let scrollTimer = 0;
     let timer = 0;
     let target: string | undefined;
     let trash = false;
 
-    function updateTarget() {
+    function updateTarget(force = false) {
       const hit = document.elementFromPoint(x, y);
       const cell = hit?.closest<HTMLElement>("[data-open-slot]");
-      target = cell?.dataset.openSlot;
-      trash = Boolean(hit?.closest("[data-calendar-trash]"));
-      setPreview({ card, x, y, target, trash });
+      const nextTarget = cell?.dataset.openSlot;
+      const nextTrash = Boolean(hit?.closest("[data-calendar-trash]"));
+      ghostPosition.current = `translate3d(${x}px, ${y}px, 0) translate(-50%, -120%)`;
+      if (ghost.current) ghost.current.style.transform = ghostPosition.current;
+      if (force || target !== nextTarget || trash !== nextTrash) {
+        target = nextTarget;
+        trash = nextTrash;
+        setPreview({ card, target, trash });
+      }
     }
 
     function scrollAtEdge() {
+      if (!movedHorizontally) return;
       const bounds = scroller!.getBoundingClientRect();
       if (y >= bounds.top && y <= bounds.bottom && x >= bounds.left - 12 && x <= bounds.right + 12) {
         const edge = 52;
@@ -237,7 +280,7 @@ export function RegistrationCalendar({
 
     function activate() {
       active = true;
-      updateTarget();
+      updateTarget(true);
       scrollTimer = window.setInterval(scrollAtEdge, 16);
     }
 
@@ -261,7 +304,10 @@ export function RegistrationCalendar({
         if (touch) return cleanup();
         activate();
       }
-      if (active) updateTarget();
+      if (active) {
+        if (Math.abs(x - originalX) >= 8) movedHorizontally = true;
+        updateTarget();
+      }
     }
 
     function release(e: PointerEvent) {
@@ -328,11 +374,11 @@ export function RegistrationCalendar({
         </Button>}
       </div>
 
-      {(busy || needsRefresh || notice) && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm dark:bg-white/5">
+      <div className="flex min-h-6 flex-wrap items-center gap-x-2 px-1 text-sm">
         {busy && <span role="status">Đang lưu lịch…</span>}
         {needsRefresh && <Button onClick={async () => { if (await refreshCalendar()) setNotice(null); }}>Tải lại lịch</Button>}
         {notice && <span role={notice.error ? "alert" : "status"} className={notice.error ? "text-rose-700 dark:text-rose-300" : "text-emerald-700 dark:text-emerald-300"}>{notice.text}</span>}
-      </div>}
+      </div>
 
       {!rows.length ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 p-4 dark:bg-white/5">
@@ -484,8 +530,8 @@ export function RegistrationCalendar({
             className={`fixed bottom-20 left-1/2 z-[100] flex min-h-14 -translate-x-1/2 items-center gap-2 rounded-full border border-rose-300 px-5 py-3 text-sm font-semibold shadow-xl sm:bottom-6 ${preview.trash ? "bg-rose-700 text-white" : "bg-white text-rose-700 dark:bg-[#1d1d1f] dark:text-rose-300"}`}>
             <Trash2 className="size-5" /> Thả vào đây để xóa ca
           </div>
-          <div aria-hidden className="pointer-events-none fixed z-[101] max-w-48 -translate-x-1/2 -translate-y-[120%] rounded-xl bg-[#0066cc] px-3 py-2 text-sm font-semibold text-white shadow-xl"
-            style={{ left: preview.x, top: preview.y }}>{preview.card.name}</div>
+          <div ref={ghost} aria-hidden className="pointer-events-none fixed left-0 top-0 z-[101] max-w-48 rounded-xl bg-[#0066cc] px-3 py-2 text-sm font-semibold text-white shadow-xl"
+            style={{ transform: ghostPosition.current }}>{preview.card.name}</div>
         </>,
         document.body,
       )}

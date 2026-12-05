@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { getPasskeyRelyingParty, PASSKEY_CHALLENGE_COOKIE } from "@/lib/passkeys";
+import { getPasskeyAuthChallengeCookie, getPasskeyRelyingParty, PASSKEY_AUTH_CHALLENGE_MAX_AGE, PASSKEY_CHALLENGE_COOKIE } from "@/lib/passkeys";
 import { generateAuthenticationOptions } from "@simplewebauthn/server";
-import { isoBase64URL } from "@simplewebauthn/server/helpers";
 
 export async function GET() {
   return NextResponse.json({ status: "ready" });
@@ -79,12 +78,16 @@ export async function POST(req: NextRequest) {
     });
     console.timeEnd("[Passkey Auth Options] GenerateOptions");
 
-    const response = NextResponse.json(options);
-    response.cookies.set(PASSKEY_CHALLENGE_COOKIE.auth, options.challenge, {
+    const scoped = req.headers.get("x-passkey-challenge") === "scoped";
+    const cookieName = scoped ? getPasskeyAuthChallengeCookie(options.challenge) : PASSKEY_CHALLENGE_COOKIE.auth;
+    if (!cookieName) throw new Error("Invalid passkey challenge");
+
+    const response = NextResponse.json(options, { headers: { "Cache-Control": "no-store" } });
+    response.cookies.set(cookieName, options.challenge, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 60 * 5,
+      maxAge: PASSKEY_AUTH_CHALLENGE_MAX_AGE,
       path: "/",
     });
 

@@ -18,21 +18,12 @@ function getSessionMeta(draftAnswers: unknown) {
   };
 }
 
-function setSessionMeta(draftAnswers: unknown, activeSince: string | null, activeDurationSeconds: number) {
-  const answers = draftAnswers && typeof draftAnswers === "object" ? { ...(draftAnswers as Record<string, unknown>) } : {};
-  answers.__sessionMeta = {
-    activeSince,
-    activeDurationSeconds: Math.max(0, Math.floor(activeDurationSeconds)),
-  };
-  return answers;
-}
-
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { assignmentId, studentName, sessionId, answers, essayImages, durationSeconds } = body;
+    const { assignmentId, studentName, sessionId, answers: suppliedAnswers, essayImages, durationSeconds } = body;
 
-    if (!studentName) {
+    if (typeof studentName !== "string" || !studentName.trim()) {
       return NextResponse.json({ error: "Student name is required" }, { status: 400 });
     }
 
@@ -41,13 +32,26 @@ export async function POST(req: Request) {
     const supabase = createClient(url, serviceKey);
 
     const submittedAt = new Date().toISOString();
-    const { data: session } = sessionId
+    const { data: session, error: sessionError } = sessionId
       ? await supabase
         .from("student_sessions")
-        .select("status, draft_answers")
+        .select("status, draft_answers, assignment_id, submission_id")
         .eq("id", sessionId)
         .single()
-      : { data: null };
+      : { data: null, error: null };
+
+    if (sessionError && sessionError.code !== "PGRST116") throw sessionError;
+    if (sessionId && (!session || session.assignment_id !== assignmentId)) {
+      return NextResponse.json({ error: "Phiên làm bài không còn tồn tại." }, { status: 404 });
+    }
+    if (session?.status === "submitted") {
+      if (!session.submission_id) return NextResponse.json({ error: "Phiên làm bài đã đóng." }, { status: 409 });
+      const { data: existing, error } = await supabase.from("submissions").select("id, score").eq("id", session.submission_id).maybeSingle();
+      if (error) throw error;
+      if (!existing) return NextResponse.json({ error: "Phiên làm bài đã đóng." }, { status: 409 });
+      return NextResponse.json({ submissionId: existing.id, score: existing.score });
+    }
+    const answers = { ...session?.draft_answers, ...suppliedAnswers };
 
     const sessionAccumulated = (() => {
       if (!session) return null;
@@ -64,11 +68,12 @@ export async function POST(req: Request) {
     const finalDurationSeconds = sessionAccumulated ?? Math.max(0, Math.floor(Number(durationSeconds ?? 0)));
 
     // Lấy câu hỏi để chấm điểm
-    const { data: questions } = await supabase
+    const { data: questions, error: questionsError } = await supabase
       .from("questions")
       .select("*")
       .eq("assignment_id", assignmentId);
 
+    if (questionsError) throw questionsError;
     if (!questions) {
       return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
     }
@@ -108,63 +113,6 @@ export async function POST(req: Request) {
 
     const finalStudentName = matchedOfficialName || studentName.trim();
 
-    // Kiểm tra xem đã có submission chưa
-    const { data: existingSubmission } = await supabase
-      .from("submissions")
-      .select("id")
-      .eq("assignment_id", assignmentId)
-      .ilike("student_name", finalStudentName)
-      .single();
-
-    let submission;
-    
-    if (existingSubmission) {
-      // Cập nhật submission cũ
-      const { data: updatedSubmission, error: updateError } = await supabase
-        .from("submissions")
-        .update({
-          submitted_at: submittedAt,
-          duration_seconds: finalDurationSeconds,
-          status: "pending",
-        })
-        .eq("id", existingSubmission.id)
-        .select()
-        .single();
-
-      if (updateError || !updatedSubmission) {
-        console.error("Submission update error:", updateError);
-        return NextResponse.json({ error: "Failed to update submission" }, { status: 500 });
-      }
-      
-      // Xóa các answers cũ
-      await supabase
-        .from("answers")
-        .delete()
-        .eq("submission_id", existingSubmission.id);
-      
-      submission = updatedSubmission;
-    } else {
-      // Tạo submission mới
-      const { data: newSubmission, error: insertError } = await supabase
-        .from("submissions")
-        .insert({
-          assignment_id: assignmentId,
-          student_name: finalStudentName,
-          submitted_at: submittedAt,
-          duration_seconds: finalDurationSeconds,
-          status: "pending",
-        })
-        .select()
-        .single();
-
-      if (insertError || !newSubmission) {
-        console.error("Submission insert error:", insertError);
-        return NextResponse.json({ error: "Failed to create submission" }, { status: 500 });
-      }
-      
-      submission = newSubmission;
-    }
-
     // Chấm điểm và lưu answers, chuẩn hóa thang 10
     const totalPossiblePoints = questions.reduce((sum, q) => {
       if (q.type === "section") return sum;
@@ -173,7 +121,6 @@ export async function POST(req: Request) {
     let totalScoreRaw = 0;
 
     const answersToInsert: Array<{
-      submission_id: string;
       question_id: string;
       answer: string;
       answer_image_url: string | null;
@@ -182,7 +129,7 @@ export async function POST(req: Request) {
     }> = [];
 
     for (const q of questions) {
-      const studentAnswer = answers[q.id];
+      const studentAnswer = typeof answers[q.id] === "string" ? answers[q.id] : "";
       let isCorrect = false;
       let pointsAwarded = 0;
 
@@ -232,7 +179,6 @@ export async function POST(req: Request) {
       totalScoreRaw += pointsAwarded;
 
       answersToInsert.push({
-        submission_id: submission.id,
         question_id: q.id,
         answer: studentAnswer || "",
         answer_image_url: (essayImages as Record<string, string> | undefined)?.[q.id] || null,
@@ -241,49 +187,20 @@ export async function POST(req: Request) {
       });
     }
 
-    if (answersToInsert.length > 0) {
-      const { error: answersInsertError } = await supabase
-        .from("answers")
-        .insert(answersToInsert);
-
-      if (answersInsertError) {
-        console.error("Error inserting answers batch:", answersInsertError);
-        return NextResponse.json({ error: "Failed to record answers" }, { status: 500 });
-      }
-    }
-
     const normalizedScore = Math.round(((totalScoreRaw / totalPossiblePoints) * 10 + Number.EPSILON) * 100) / 100;
-
-    // Cập nhật điểm submission
-    await supabase
-      .from("submissions")
-      .update({ score: normalizedScore, status: "scored" })
-      .eq("id", submission.id);
-
-    // Cập nhật session status thành "submitted"
-    if (sessionId) {
-      console.log("Updating session to submitted:", sessionId);
-      const { data: updateData, error: updateError } = await supabase
-        .from("student_sessions")
-        .update({ 
-          status: "submitted",
-          submission_id: submission.id,
-          last_activity_at: submittedAt,
-          draft_answers: setSessionMeta(session?.draft_answers, null, finalDurationSeconds),
-        })
-        .eq("id", sessionId)
-        .select();
-      
-      if (updateError) {
-        console.error("Error updating session:", updateError);
-      } else {
-        console.log("Session updated successfully:", updateData);
-      }
-    } else {
-      console.warn("No sessionId provided for submission");
-    }
-
-    return NextResponse.json({ submissionId: submission.id, score: normalizedScore });
+    const { data: saved, error } = await supabase.rpc("save_scored_submission", {
+      p_assignment_id: assignmentId,
+      p_student_name: finalStudentName,
+      p_session_id: sessionId ?? null,
+      p_submitted_at: submittedAt,
+      p_duration: finalDurationSeconds,
+      p_score: normalizedScore,
+      p_answers: answersToInsert,
+    });
+    if (error?.code === "P0002") return NextResponse.json({ error: "Phiên làm bài không còn tồn tại." }, { status: 404 });
+    if (error?.code === "P0003") return NextResponse.json({ error: "Phiên làm bài đã đóng." }, { status: 409 });
+    if (error || !saved) throw error ?? new Error("Missing submission result");
+    return NextResponse.json(saved);
   } catch (err) {
     console.error("Error submitting:", err);
     return NextResponse.json({ ok: false, error: (err as Error).message }, { status: 500 });

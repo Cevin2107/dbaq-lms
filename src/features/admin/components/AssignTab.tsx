@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { LocalTabLink } from "@/components/ui/LocalTabLink";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 
 interface Student {
   id: string;
@@ -113,7 +114,7 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
         </div>
       </div>
       <div className="space-y-3 p-4 sm:px-6">
-      {loading ? <p role="status" className="text-sm">Đang tải học sinh…</p> : loadFailed ? (
+      {loading ? <PanelLoading label="Đang tải học sinh…" /> : loadFailed ? (
         <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">Không tải được danh sách học sinh. Hãy bấm Tải lại.</p>
       ) : (
         <>
@@ -168,9 +169,9 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
               if (!dirty || window.confirm("Bỏ thay đổi và tải lại danh sách đã giao?")) void load();
             }}>Tải lại</Button>
             {hidden && !dirty && saved.length > 0 && !loading && !loadFailed ? (
-              <Link href="?tab=overview" className="inline-flex min-h-10 items-center rounded-full bg-[#0066cc] px-4 text-sm font-semibold text-white hover:bg-[#005bb5]">
+              <LocalTabLink href="?tab=overview" canLeave={() => !dirty || window.confirm("Bỏ thay đổi danh sách giao bài chưa lưu?")} className="inline-flex min-h-10 items-center rounded-full bg-[#0066cc] px-4 text-sm font-semibold text-white hover:bg-[#005bb5]">
                 Đến cài đặt hiển thị
-              </Link>
+              </LocalTabLink>
             ) : (
               <Button variant="brand" loading={saving} disabled={!dirty || loading || loadFailed} onClick={save}>Lưu giao bài</Button>
             )}

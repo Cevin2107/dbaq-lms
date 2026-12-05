@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AdminPageHeader, adminPageStyle } from "./AdminPageHeader";
 import { OverviewTab } from "./OverviewTab";
@@ -9,6 +8,7 @@ import { QuestionBuilderTab } from "./QuestionBuilderTab";
 import { StudentSessionsTab } from "./StudentSessionsTab";
 import { AssignTab } from "./AssignTab";
 import { MathText } from "@/components/MathText";
+import { LocalTabLink } from "@/components/ui/LocalTabLink";
 import { cn } from "@/lib/utils";
 import { ArrowRight, ClipboardCheck, FileText, Settings2, Users } from "lucide-react";
 
@@ -43,32 +43,31 @@ export function AssignmentDetailTabs({ assignmentId, initialAssignment, initialQ
           const current = active.id === tab.id;
           const Icon = tab.icon;
           return (
-            <Link key={tab.id} href={`?tab=${tab.id}`} scroll={false}
+            <LocalTabLink key={tab.id} href={`?tab=${tab.id}`}
               aria-current={current ? "page" : undefined}
-              onClick={(event) => {
-                if (current || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                if (!allowLeave()) event.preventDefault();
-              }}
+              canLeave={allowLeave}
               className={cn("flex min-h-11 items-center gap-2 rounded-xl px-2 text-left text-xs font-semibold transition-colors sm:px-3 sm:text-sm",
                 current ? "bg-white text-[#0066cc] shadow-sm dark:bg-[#2a2a2c] dark:text-blue-300" : "text-slate-600 hover:bg-white/60 dark:text-slate-300 dark:hover:bg-white/10")}>
               <Icon className="size-4 shrink-0" aria-hidden /> {tab.label}
-            </Link>
+            </LocalTabLink>
           );
         })}
       </nav>
-      {active.id === "overview" && <OverviewTab assignmentId={assignmentId} initialData={initialAssignment} initialQuestions={initialQuestions} />}
-      {active.id === "questions" && (
-        <>
-          <QuestionBuilderTab assignmentId={assignmentId} initialQuestions={initialQuestions} isQuiz={isQuiz} />
-          <div className="flex justify-end">
-            <Link href="?tab=assign" className="inline-flex min-h-11 items-center rounded-full bg-[#0066cc] px-4 text-sm font-semibold text-white hover:bg-[#005bb5]">
-              Tiếp tục giao bài <ArrowRight className="ml-2 size-4" aria-hidden />
-            </Link>
-          </div>
-        </>
-      )}
-      {active.id === "assign" && <AssignTab key={assignmentId} assignmentId={assignmentId} hidden={hidden} onDirtyChange={setAssignmentDraft} />}
-      {active.id === "students" && <StudentSessionsTab assignmentId={assignmentId} />}
+      <div key={active.id} className="min-w-0 space-y-5 motion-safe:animate-fadeIn">
+        {active.id === "overview" && <OverviewTab assignmentId={assignmentId} initialData={initialAssignment} initialQuestions={initialQuestions} />}
+        {active.id === "questions" && (
+          <>
+            <QuestionBuilderTab assignmentId={assignmentId} initialQuestions={initialQuestions} isQuiz={isQuiz} />
+            <div className="flex justify-end">
+              <LocalTabLink href="?tab=assign" className="inline-flex min-h-11 items-center rounded-full bg-[#0066cc] px-4 text-sm font-semibold text-white hover:bg-[#005bb5]">
+                Tiếp tục giao bài <ArrowRight className="ml-2 size-4" aria-hidden />
+              </LocalTabLink>
+            </div>
+          </>
+        )}
+        {active.id === "assign" && <AssignTab key={assignmentId} assignmentId={assignmentId} hidden={hidden} onDirtyChange={setAssignmentDraft} />}
+        {active.id === "students" && <StudentSessionsTab assignmentId={assignmentId} />}
+      </div>
     </div>
   );
 }

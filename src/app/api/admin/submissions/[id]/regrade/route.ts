@@ -2,110 +2,47 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAdminAuth } from "@/lib/adminAuth";
 import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
 
-interface RegradeAnswer {
+type RegradeAnswer = {
   questionId: string;
   isCorrect: boolean;
   pointsAwarded: number;
+  subAnswers?: Record<string, boolean>;
+};
+
+function isRegradeAnswer(value: unknown): value is RegradeAnswer {
+  if (!value || typeof value !== "object") return false;
+  const { questionId, isCorrect, pointsAwarded, subAnswers } = value as Partial<RegradeAnswer>;
+  return typeof questionId === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(questionId)
+    && typeof isCorrect === "boolean" && typeof pointsAwarded === "number" && Number.isFinite(pointsAwarded) && pointsAwarded >= 0
+    && (subAnswers === undefined || (subAnswers !== null && typeof subAnswers === "object" && !Array.isArray(subAnswers)
+      && Object.entries(subAnswers).every(([index, correct]) => /^\d+$/.test(index) && typeof correct === "boolean")));
 }
 
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const isAuth = await checkAdminAuth();
-  if (!isAuth) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await checkAdminAuth())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {
     const { id } = await params;
-    const body = await req.json();
-    const { answers }: { answers: RegradeAnswer[] } = body;
-
-    if (!answers || !Array.isArray(answers)) {
-      return NextResponse.json({ error: "Invalid answers data" }, { status: 400 });
+    const body = await req.json().catch(() => null);
+    const answers: unknown = body?.answers;
+    if (!Array.isArray(answers) || !answers.length || !answers.every(isRegradeAnswer)
+        || new Set(answers.map(({ questionId }) => questionId)).size !== answers.length) {
+      return NextResponse.json({ error: "Dữ liệu chấm điểm không hợp lệ." }, { status: 400 });
     }
 
-    const supabase = createSupabaseAdmin();
-
-    // 1. Lấy thông tin submission
-    const { data: submission, error: submissionError } = await (supabase
-      .from("submissions") as any)
-      .select("id, assignment_id")
-      .eq("id", id)
-      .single();
-
-    if (submissionError || !submission) {
-      return NextResponse.json({ error: "Submission not found" }, { status: 404 });
-    }
-
-    // 2. Cập nhật từng câu trả lời
-    for (const answer of answers) {
-      const { error: updateError } = await (supabase.from("answers") as any)
-        .update({
-          is_correct: answer.isCorrect,
-          points_awarded: answer.pointsAwarded,
-        })
-        .eq("submission_id", id)
-        .eq("question_id", answer.questionId);
-
-      if (updateError) {
-        console.error(`Error updating answer ${answer.questionId}:`, updateError);
-      }
-    }
-
-    // 3. Tính tổng điểm mới
-    const { data: allAnswers, error: answersError } = await (supabase
-      .from("answers") as any)
-      .select("points_awarded")
-      .eq("submission_id", id);
-
-    if (answersError) throw answersError;
-
-    const totalPoints = (allAnswers || []).reduce(
-      (sum: number, a: any) => sum + (a.points_awarded || 0),
-      0
-    );
-
-    // 4. Lấy tổng điểm của assignment (dựa trên các câu hỏi hiện tại)
-    const { data: questions, error: questionsError } = await (supabase
-      .from("questions") as any)
-      .select("points, type")
-      .eq("assignment_id", submission.assignment_id);
-
-    if (questionsError) throw questionsError;
-
-    const totalAssignmentPoints = (questions || []).reduce((sum: number, q: any) => {
-      if (q.type === "section") return sum;
-      return sum + Number(q.points !== undefined && q.points !== null && q.points > 0 ? q.points : 1);
-    }, 0) || 1;
-
-    // 5. Tính điểm thang 10
-    let finalScore = 0;
-    if (totalAssignmentPoints > 0) {
-      finalScore = (totalPoints / totalAssignmentPoints) * 10;
-      finalScore = Math.round(finalScore * 100) / 100; // Làm tròn 2 chữ số
-    }
-
-    // 6. Cập nhật điểm mới vào submission
-    const { error: updateSubmissionError } = await (supabase
-      .from("submissions") as any)
-      .update({ score: finalScore })
-      .eq("id", id);
-
-    if (updateSubmissionError) throw updateSubmissionError;
-
-    return NextResponse.json({
-      success: true,
-      newScore: finalScore,
-      totalPoints,
-      totalAssignmentPoints,
-    });
+    const { data, error } = await createSupabaseAdmin().rpc("save_submission_regrade", {
+      p_submission_id: id,
+      p_answers: answers,
+    } as never);
+    if (error?.code === "P0002") return NextResponse.json({ error: "Không tìm thấy bài nộp." }, { status: 404 });
+    if (error?.code === "P0003") return NextResponse.json({ error: "Câu hỏi hoặc điểm tối đa đã thay đổi. Hãy tải lại bài nộp." }, { status: 409 });
+    const result = data as { newScore: number; totalPoints: number; totalAssignmentPoints: number } | null;
+    if (error || typeof result?.newScore !== "number") throw error ?? new Error("Missing regrade result");
+    return NextResponse.json({ success: true, ...result });
   } catch (error) {
     console.error("Error regrading submission:", error);
-    return NextResponse.json(
-      { error: "Failed to regrade submission" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Không thể cập nhật điểm. Vui lòng thử lại." }, { status: 500 });
   }
 }

@@ -12,9 +12,10 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const { draftAnswers } = body;
+    const { draftAnswers, reset } = body;
 
-    if (!draftAnswers || typeof draftAnswers !== 'object') {
+    if (!draftAnswers || typeof draftAnswers !== "object" || Array.isArray(draftAnswers) ||
+        Object.values(draftAnswers).some((value) => typeof value !== "string")) {
       return NextResponse.json({ error: "Invalid draft answers" }, { status: 400 });
     }
 
@@ -22,18 +23,17 @@ export async function PATCH(
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
     const supabase = createClient(url, serviceKey);
 
-    const { error } = await supabase
-      .from("student_sessions")
-      .update({ 
-        draft_answers: draftAnswers,
-        last_activity_at: new Date().toISOString()
-      })
-      .eq("id", id);
+    const { data, error } = await supabase.rpc("merge_student_draft", {
+      p_session_id: id,
+      p_answers: draftAnswers,
+      p_reset: reset === true,
+    });
 
     if (error) {
       console.error("Error saving draft:", error);
       return NextResponse.json({ error: "Failed to save draft" }, { status: 500 });
     }
+    if (!data) return NextResponse.json({ error: "Phiên làm bài đã đóng hoặc không còn tồn tại." }, { status: 409 });
 
     return NextResponse.json({ success: true });
   } catch (err) {

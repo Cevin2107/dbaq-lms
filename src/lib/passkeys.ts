@@ -43,3 +43,10 @@ export const PASSKEY_CHALLENGE_COOKIE = {
   register: "admin_passkey_reg_challenge",
   auth: "admin_passkey_auth_challenge",
 };
+
+export const PASSKEY_AUTH_CHALLENGE_MAX_AGE = 60 * 5;
+
+export function getPasskeyAuthChallengeCookie(challenge: unknown) {
+  if (typeof challenge !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(challenge)) return null;
+  return `${PASSKEY_CHALLENGE_COOKIE.auth}_${challenge}`;
+}

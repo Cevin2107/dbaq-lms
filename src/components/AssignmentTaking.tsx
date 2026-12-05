@@ -42,6 +42,17 @@ const formatVietnamTime = (date: Date) => {
   return new Intl.DateTimeFormat('vi-VN', options).format(date);
 };
 
+function readDraftAnswers(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] =>
+    entry[0] !== "__sessionMeta" && typeof entry[1] === "string"));
+}
+
+function changedAnswers(answers: Record<string, string>, baseline: string) {
+  const saved = JSON.parse(baseline) as Record<string, string>;
+  return Object.fromEntries(Object.entries(answers).filter(([id, answer]) => saved[id] !== answer));
+}
+
 export function AssignmentTaking({ assignment, questions: initialQuestions, initialStudentName }: Props) {
   const router = useRouter();
   const [studentName, setStudentName] = useState<string | null>(initialStudentName || null);
@@ -56,6 +67,9 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   const [essayImageUploading, setEssayImageUploading] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const submitInFlight = useRef(false);
+  const [loadedDraftSession, setLoadedDraftSession] = useState<string | null>(null);
   const [startTime] = useState(Date.now());
   const draftKey = useMemo(() => `assignment-draft-${assignment.id}`, [assignment.id]);
   const hasAutoSubmitted = useRef(false);
@@ -69,7 +83,9 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   const { theme, toggleTheme } = useTheme();
   const { addToast } = useToast();
   const questionsRef = useRef(questions);
-  const lastSyncedAnswersStr = useRef<string>("");
+  const lastSyncedAnswersStr = useRef("{}");
+  const draftWrite = useRef<Promise<void>>(Promise.resolve());
+  const draftReady = sessionId !== null && sessionId === loadedDraftSession;
 
   // Lắng nghe trạng thái kết nối mạng
   useEffect(() => {
@@ -187,72 +203,102 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   }, [serverDeadline]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !sessionId) return;
-    const loadDraft = async () => {
+    if (!sessionId) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 6000);
+    let disposed = false;
+    async function loadDraft() {
+      let local: Record<string, string> = {};
+      let localSynced = false;
+      let pending: Record<string, string> | undefined;
       try {
-        const res = await fetch(`/api/student-sessions/${sessionId}/draft`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.draftAnswers && Object.keys(data.draftAnswers).length > 0) {
-            setAnswers(data.draftAnswers);
-            lastSyncedAnswersStr.current = JSON.stringify(data.draftAnswers);
-          }
+        const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+        if (saved && (!saved.sessionId || saved.sessionId === sessionId)) {
+          local = readDraftAnswers(saved.answers);
+          localSynced = saved.synced === true;
+          if (saved.pending) pending = readDraftAnswers(saved.pending);
         }
       } catch (err) {
-        try {
-          const saved = localStorage.getItem(draftKey);
-          if (saved) {
-            const parsed = JSON.parse(saved);
-            if (parsed?.answers) {
-              setAnswers(parsed.answers);
-              lastSyncedAnswersStr.current = JSON.stringify(parsed.answers);
-            }
-          }
-        } catch (localErr) {}
+        console.warn("Unable to read local assignment draft", err);
       }
+      let restored = local;
+      let synced = localSynced ? local : pending
+        ? Object.fromEntries(Object.entries(local).filter(([id]) => !Object.hasOwn(pending, id)))
+        : {};
+      try {
+        const res = await fetch(`/api/student-sessions/${sessionId}/draft`, { signal: controller.signal, cache: "no-store" });
+        if (!res.ok) throw new Error(`Draft request failed (${res.status})`);
+        synced = readDraftAnswers((await res.json()).draftAnswers);
+        restored = { ...synced, ...(pending ?? (localSynced ? {} : local)) };
+      } catch (err) {
+        if (!disposed) console.warn("Using local assignment draft", err);
+      } finally {
+        window.clearTimeout(timeout);
+      }
+      if (disposed) return;
+      lastSyncedAnswersStr.current = JSON.stringify(synced);
+      setAnswers(restored);
+      setLoadedDraftSession(sessionId);
+    }
+    void loadDraft();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timeout);
+      controller.abort();
     };
-    loadDraft();
   }, [sessionId, draftKey]);
 
-  // 1. Luôn ghi tiến trình vào localStorage NGAY LẬP TỨC khi có thay đổi đáp án
   useEffect(() => {
-    if (typeof window === "undefined" || !sessionId || Object.keys(answers).length === 0) return;
+    if (!draftReady || hasSubmitted || Object.keys(answers).length === 0) return;
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ answers }));
+      const pending = changedAnswers(answers, lastSyncedAnswersStr.current);
+      localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers, pending, synced: !Object.keys(pending).length }));
       setLastSaveTime(Date.now());
     } catch (err) {
       console.error("Local storage save error:", err);
     }
-  }, [answers, sessionId, draftKey]);
+  }, [answers, sessionId, draftKey, draftReady, hasSubmitted]);
 
-  // 2. Đồng bộ ngầm tiến trình từ localStorage lên Server khi có kết nối mạng
   useEffect(() => {
-    if (typeof window === "undefined" || !sessionId || !isOnline) return;
+    if (!draftReady || !sessionId || !isOnline || hasSubmitted || submitting) return;
 
     const currentAnswersStr = JSON.stringify(answers);
-    if (currentAnswersStr === lastSyncedAnswersStr.current) return;
-
-    const syncWithServer = async () => {
-      try {
-        setIsSaving(true);
-        const res = await fetch(`/api/student-sessions/${sessionId}/draft`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ draftAnswers: answers }),
-        });
-        if (res.ok) {
+    if (currentAnswersStr === lastSyncedAnswersStr.current || !Object.keys(answers).length) return;
+    let disposed = false;
+    let timer: number;
+    const syncWithServer = () => {
+      draftWrite.current = draftWrite.current.then(async () => {
+        if (disposed) return;
+        const pending = changedAnswers(answers, lastSyncedAnswersStr.current);
+        if (!Object.keys(pending).length) return;
+        try {
+          setIsSaving(true);
+          const res = await fetch(`/api/student-sessions/${sessionId}/draft`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ draftAnswers: pending }),
+          });
+          if (res.status === 409) return;
+          if (!res.ok) throw new Error(`Draft sync failed (${res.status})`);
           lastSyncedAnswersStr.current = currentAnswersStr;
+          if (!disposed && !submitInFlight.current) {
+            localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers, synced: true }));
+          }
+        } catch (err) {
+          console.error("Sync draft error:", err);
+          if (!disposed) timer = window.setTimeout(syncWithServer, 5000);
+        } finally {
+          setIsSaving(false);
         }
-      } catch (err) {
-        console.error("Sync draft error:", err);
-      } finally {
-        setIsSaving(false);
-      }
+      });
     };
 
-    const id = setTimeout(syncWithServer, 1000); // Debounce 1s
-    return () => clearTimeout(id);
-  }, [answers, sessionId, isOnline]);
+    timer = window.setTimeout(syncWithServer, 1000);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [answers, draftKey, draftReady, sessionId, isOnline, hasSubmitted, submitting]);
 
   // Đồng bộ realtime tức thì khi giáo viên/admin thay đổi câu hỏi, số câu, hình ảnh, đáp án...
   useEffect(() => {
@@ -341,32 +387,45 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   const answeredCount = completedIds.size;
   const firstUnanswered = nonSectionQuestions.find((question) => !completedIds.has(question.id));
 
-  const handleSubmit = useCallback(async (isAutoSubmit = false) => {
-    if (submitting || (locked && !isAutoSubmit)) return;
-    if (!studentName || !sessionId) return;
+  const handleSubmit = useCallback(async () => {
+    if (submitInFlight.current || !draftReady || !studentName || !sessionId) return;
+    submitInFlight.current = true;
     setSubmitting(true);
-    setHasSubmitted(true);
+    setSubmitError("");
+    let submitted = false;
     try {
       const durationSeconds = Math.floor((Date.now() - startTime) / 1000);
       const res = await fetch("/api/submissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(20_000),
         body: JSON.stringify({ assignmentId: assignment.id, studentName, sessionId, answers, essayImages, durationSeconds }),
       });
-      const data = await res.json();
-      if (res.ok) {
-        try { localStorage.removeItem(draftKey); } catch (err) {}
-        window.location.href = `/assignments/${assignment.id}/result?sid=${data.submissionId}`;
-      } else setSubmitting(false);
-    } catch (err) { setSubmitting(false); }
-  }, [assignment.id, studentName, sessionId, answers, essayImages, startTime, draftKey, locked, submitting]);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.submissionId) {
+        setSubmitError(res.status < 500 && data?.error ? data.error : "Chưa nộp được bài. Hãy kiểm tra kết nối rồi thử nộp lại.");
+        return;
+      }
+      submitted = true;
+      setHasSubmitted(true);
+      try { localStorage.removeItem(draftKey); } catch (err) { console.warn("Unable to clear local assignment draft", err); }
+      window.location.href = `/assignments/${assignment.id}/result?sid=${encodeURIComponent(data.submissionId)}`;
+    } catch {
+      setSubmitError("Chưa nộp được bài. Hãy kiểm tra kết nối rồi thử nộp lại.");
+    } finally {
+      if (!submitted) {
+        submitInFlight.current = false;
+        setSubmitting(false);
+      }
+    }
+  }, [assignment.id, studentName, sessionId, draftReady, answers, essayImages, startTime, draftKey]);
 
   useEffect(() => {
-    if (timeUp && !hasAutoSubmitted.current && !submitting && studentName) {
+    if (timeUp && draftReady && studentName && !hasAutoSubmitted.current) {
       hasAutoSubmitted.current = true;
-      handleSubmit(true);
+      void handleSubmit();
     }
-  }, [timeUp, submitting, studentName, handleSubmit]);
+  }, [timeUp, draftReady, studentName, handleSubmit]);
 
   useEffect(() => {
     if (!sessionId || !studentName) return;
@@ -604,7 +663,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
               <button 
                 onClick={() => {
                   setShowSubmitConfirm(false);
-                  handleSubmit(false);
+                  void handleSubmit();
                 }} 
                 className="w-full rounded-full bg-[#0066cc] hover:bg-[#005bb5] px-4 py-3.5 text-[15px] font-bold text-white transition-all shadow-sm hover:shadow-md active:scale-[0.98]"
               >
@@ -639,7 +698,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
                   answer={answers[q.id]}
                   essayImage={essayImages[q.id]}
                   essayImageUploading={essayImageUploading[q.id] || false}
-                  locked={locked}
+                  locked={locked || !draftReady || submitting}
                   onSetChoice={setChoice}
                   onSetEssayImageUploading={handleSetEssayImageUploading}
                   onSetEssayImage={handleSetEssayImage}
@@ -665,17 +724,18 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
                 {answeredCount < nonSectionQuestions.length && !locked && (
                   <p className="mt-1 text-[14px] font-bold text-amber-500">Còn {nonSectionQuestions.length - answeredCount} câu chưa làm!</p>
                 )}
+                {submitError && <p role="alert" className="mt-2 text-sm font-semibold text-rose-700 dark:text-rose-300">{submitError}</p>}
               </div>
               <button
                 className={clsx(
                   "w-full sm:w-auto min-w-[200px] rounded-full px-8 py-4 text-[15px] sm:text-base font-bold transition-all duration-300 shadow-sm active:scale-[0.98]",
-                  locked || submitting
+                  !draftReady || submitting || (locked && !submitError)
                     ? isDark ? "cursor-not-allowed bg-slate-700 text-slate-500 shadow-none border border-slate-600" : "cursor-not-allowed bg-slate-100 text-slate-400 shadow-none"
                     : "bg-[#0066cc] text-white hover:bg-[#005bb5] hover:shadow-md"
                 )}
                 type="button"
-                disabled={locked || submitting}
-                onClick={() => setShowSubmitConfirm(true)}
+                disabled={!draftReady || submitting || (locked && !submitError)}
+                onClick={() => { if (locked) void handleSubmit(); else setShowSubmitConfirm(true); }}
               >
                 {submitting ? (
                   <span className="flex items-center justify-center gap-2">
@@ -685,7 +745,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
                     </svg>
                     Đang nộp bài...
                   </span>
-                ) : locked ? "Đã khóa" : "Nộp bài ngay"}
+                ) : submitError ? "Thử nộp lại" : locked ? "Đã khóa" : !draftReady ? "Đang tải bản nháp…" : "Nộp bài ngay"}
               </button>
             </div>
           </div>

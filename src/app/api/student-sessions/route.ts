@@ -239,7 +239,8 @@ export async function PUT(req: Request) {
     const { error } = await supabase
       .from("student_sessions")
       .update(updateData)
-      .eq("id", sessionId);
+      .eq("id", sessionId)
+      .neq("status", "submitted");
 
     if (error) {
       console.error("Session update error:", error);

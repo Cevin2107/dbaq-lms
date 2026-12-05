@@ -63,7 +63,7 @@ export async function GET(
 
     // Map câu trả lời với câu hỏi
     const questionDetails = (questions || []).map((q: { id: string; order: number; type: string; content: string; choices?: string[]; answer_key?: string; points: number; image_url?: string; sub_questions?: unknown }) => {
-      const answer = (answers || []).find((a: { question_id: string; answer?: string; is_correct?: boolean; points_awarded?: number }) => a.question_id === q.id);
+      const answer = (answers || []).find((a) => a.question_id === q.id);
       return {
         questionId: q.id,
         order: q.order,
@@ -77,6 +77,7 @@ export async function GET(
         studentAnswer: answer?.answer || null,
         isCorrect: answer?.is_correct,
         pointsAwarded: answer?.points_awarded || 0,
+        regradeSubAnswers: answer?.regrade_sub_answers ?? undefined,
       };
     });
 

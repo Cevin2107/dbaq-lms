@@ -2,7 +2,7 @@ import { memo, useEffect, useState } from "react";
 import { countActualQuestions } from "@/lib/utils";
 import { formatDuration } from "@/lib/sessionTime";
 import { RegradeModal, RegradeInstruction } from "@/components/RegradeControls";
-import { StudentAnswerReviewList, type ReviewQuestion } from "./StudentAnswerReviewList";
+import { getStudentSubChoice, getSubAnswerKey, StudentAnswerReviewList, type ReviewQuestion } from "./StudentAnswerReviewList";
 import { Edit3 } from "lucide-react";
 
 const ReviewAnswers = memo(StudentAnswerReviewList);
@@ -36,6 +36,7 @@ type RegradeAnswerState = {
   isCorrect: boolean;
   pointsAwarded: number;
   subAnswers?: Record<string, boolean>;
+  edited?: boolean;
 };
 
 export const StudentWorkReviewPanel = memo(function StudentWorkReviewPanel({
@@ -74,9 +75,18 @@ export const StudentWorkReviewPanel = memo(function StudentWorkReviewPanel({
     setGradeNotice(null);
     const initialAnswers = new Map<string, RegradeAnswerState>();
     questions.forEach((q) => {
+      if (q.type === "section") return;
+      const subAnswers = q.type === "true_false" && q.subQuestions?.length
+        ? Object.fromEntries(q.subQuestions.map((sub, index) => {
+          const key = getSubAnswerKey(sub);
+          const correct = q.regradeSubAnswers?.[index] ?? (key !== null && getStudentSubChoice(q.studentAnswer, sub, index) === key);
+          return [index, correct];
+        }))
+        : undefined;
       initialAnswers.set(q.questionId, {
         isCorrect: q.isCorrect ?? false,
         pointsAwarded: q.pointsAwarded ?? 0,
+        subAnswers,
       });
     });
 
@@ -99,6 +109,8 @@ export const StudentWorkReviewPanel = memo(function StudentWorkReviewPanel({
     newAnswers.set(questionId, {
       isCorrect: newIsCorrect,
       pointsAwarded: newIsCorrect ? points : 0,
+      subAnswers: current.subAnswers && Object.fromEntries(Object.keys(current.subAnswers).map((index) => [index, newIsCorrect])),
+      edited: true,
     });
 
     setRegradeAnswers(newAnswers);
@@ -110,6 +122,8 @@ export const StudentWorkReviewPanel = memo(function StudentWorkReviewPanel({
     newAnswers.set(questionId, {
       isCorrect: safePoints > 0,
       pointsAwarded: safePoints,
+      subAnswers: newAnswers.get(questionId)?.subAnswers,
+      edited: true,
     });
     setRegradeAnswers(newAnswers);
   };
@@ -122,34 +136,32 @@ export const StudentWorkReviewPanel = memo(function StudentWorkReviewPanel({
     totalSubQuestions: number
   ) => {
     const newAnswers = new Map(regradeAnswers);
-    const current = newAnswers.get(questionId) || { isCorrect: false, pointsAwarded: 0, subAnswers: {} };
-
-    if (!current.subAnswers) {
-      current.subAnswers = {};
-    }
-
-    current.subAnswers![subQuestionIndex.toString()] = isCorrect;
-
-    // Tính điểm theo số mệnh đề đúng trong câu đúng/sai
-    const subQuestionArray = Object.values(current.subAnswers);
-    const correctCount = subQuestionArray.filter((v) => v === true).length;
-    const numSubQuestions = Math.max(totalSubQuestions, 1);
-    const pointsPerSubQuestion = totalPoints / numSubQuestions;
-    current.pointsAwarded = Math.max(0, Math.min(totalPoints, correctCount * pointsPerSubQuestion));
-    current.isCorrect = current.pointsAwarded > 0;
-
-    newAnswers.set(questionId, current);
+    const current = newAnswers.get(questionId);
+    if (!current?.subAnswers || !totalSubQuestions || current.subAnswers[subQuestionIndex] === isCorrect) return;
+    const subAnswers = { ...current.subAnswers, [subQuestionIndex]: isCorrect };
+    const correctCount = Object.values(subAnswers).filter(Boolean).length;
+    newAnswers.set(questionId, {
+      subAnswers,
+      pointsAwarded: Math.round(correctCount / totalSubQuestions * totalPoints * 1000) / 1000,
+      isCorrect: correctCount === totalSubQuestions,
+      edited: true,
+    });
     setRegradeAnswers(newAnswers);
   };
 
   const submitRegrade = async () => {
     if (!submissionId) return;
 
-    const answers = Array.from(regradeAnswers.entries()).map(([questionId, data]) => ({
+    const answers = Array.from(regradeAnswers.entries()).filter(([, answer]) => answer.edited).map(([questionId, data]) => ({
       questionId,
       isCorrect: data.isCorrect,
       pointsAwarded: data.pointsAwarded,
+      subAnswers: data.subAnswers,
     }));
+    if (!answers.length) {
+      cancelRegrading();
+      return;
+    }
 
     setRegrading(true);
     try {
@@ -159,9 +171,11 @@ export const StudentWorkReviewPanel = memo(function StudentWorkReviewPanel({
         body: JSON.stringify({ answers }),
       });
 
-      if (!res.ok) throw new Error("Failed to regrade");
-
-      const result = await res.json();
+      const result = await res.json().catch(() => null);
+      if (!res.ok || typeof result?.newScore !== "number") {
+        setGradeNotice({ text: result?.error || "Không thể cập nhật điểm. Vui lòng thử lại.", error: true });
+        return;
+      }
       setGradeNotice({ text: `Đã lưu điểm mới: ${result.newScore}/10` });
       setRegradingMode(false);
       setRegradeAnswers(new Map());

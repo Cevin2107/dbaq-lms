@@ -8,6 +8,12 @@ export type StudentRegistration = {
   shift: Shift;
 };
 
+export type RegistrationMove = {
+  studentId: string;
+  from: StudentRegistration;
+  to: StudentRegistration;
+};
+
 export type StudentLimit = {
   id: string;
   full_name: string;

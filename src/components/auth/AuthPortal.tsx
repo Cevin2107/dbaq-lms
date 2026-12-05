@@ -27,7 +27,7 @@ import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Footer } from '@/components/Footer';
-import { startAuthentication, browserSupportsWebAuthn } from '@simplewebauthn/browser';
+import { useAdminPasskey } from './useAdminPasskey';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { getStudentReturnPath } from '@/lib/studentReturnPath';
 
@@ -95,7 +95,8 @@ export function AuthPortal({ initialMode = 'login' }: AuthPortalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [resetSent, setResetSent] = useState(false);
-  const [adminPasskeyLoading, setAdminPasskeyLoading] = useState(false);
+  const passkey = useAdminPasskey();
+  const adminPasskeyLoading = passkey.busy;
   
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -121,15 +122,6 @@ export function AuthPortal({ initialMode = 'login' }: AuthPortalProps) {
       window.history.replaceState(null, '', returnPath === '/' ? targetUrl : `${targetUrl}?redirect=${encodeURIComponent(returnPath)}`);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  };
-
-  const readJsonResponse = async (res: Response) => {
-    const contentType = res.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
-      return res.json();
-    }
-    const text = await res.text();
-    return text ? { error: text } : {};
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -269,76 +261,6 @@ export function AuthPortal({ initialMode = 'login' }: AuthPortalProps) {
       variant: 'success',
       duration: 5000,
     });
-  };
-
-  const handleAdminPasskeyLogin = async () => {
-    setAdminPasskeyLoading(true);
-    try {
-      if (!browserSupportsWebAuthn()) {
-        throw new Error('Trình duyệt này không hỗ trợ Passkey. Vui lòng mở bằng Safari hoặc Chrome.');
-      }
-
-      const optionsAbort = new AbortController();
-      const optionsTimeout = setTimeout(() => optionsAbort.abort(), 12000);
-      let optionsRes: Response;
-      try {
-        optionsRes = await fetch('/api/admin/passkeys/auth-options', {
-          method: 'POST',
-          signal: optionsAbort.signal,
-        });
-      } finally {
-        clearTimeout(optionsTimeout);
-      }
-
-      const options = await readJsonResponse(optionsRes);
-      if (!optionsRes.ok) {
-        throw new Error(options.error || 'Không thể tạo yêu cầu xác thực');
-      }
-
-      const assertionResponse = await startAuthentication({ optionsJSON: options });
-
-      const verifyAbort = new AbortController();
-      const verifyTimeout = setTimeout(() => verifyAbort.abort(), 12000);
-      let verifyRes: Response;
-      try {
-        verifyRes = await fetch('/api/admin/passkeys/auth-verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ assertionResponse }),
-          signal: verifyAbort.signal,
-        });
-      } finally {
-        clearTimeout(verifyTimeout);
-      }
-
-      const verifyData = await readJsonResponse(verifyRes);
-      if (!verifyRes.ok) {
-        throw new Error(verifyData.error || 'Không thể xác thực');
-      }
-
-      window.location.assign('/admin/dashboard');
-    } catch (err: any) {
-      let title = 'Đăng nhập passkey thất bại';
-      let description = err?.message || 'Không thể xác thực';
-
-      if (err?.name === 'AbortError') {
-        description = 'Kết nối máy chủ quá hạn (hơn 12s). Vui lòng thử lại hoặc đăng nhập bằng mật khẩu.';
-      } else if (err?.name === 'NotAllowedError') {
-        title = 'Đã hủy xác thực';
-        description = 'Bạn đã hủy xác thực hoặc thiết bị chưa lưu khóa cho trang web này.';
-      } else if (err?.name === 'SecurityError') {
-        description = 'Tên miền hiện tại không khớp với khóa Passkey.';
-      }
-
-      addToast({
-        title,
-        description,
-        variant: 'error',
-        duration: 4000,
-      });
-    } finally {
-      setAdminPasskeyLoading(false);
-    }
   };
 
   const currentFeature = FEATURE_DATA.find((f) => f.id === activeFeature) || FEATURE_DATA[0];
@@ -925,15 +847,20 @@ export function AuthPortal({ initialMode = 'login' }: AuthPortalProps) {
                   </Link>
                   <button
                     type="button"
-                    onClick={handleAdminPasskeyLogin}
+                    onClick={passkey.signIn}
+                    onFocus={passkey.prepare}
+                    onPointerEnter={passkey.prepare}
+                    aria-busy={adminPasskeyLoading}
                     disabled={adminPasskeyLoading || loading}
                     className={`h-11 w-11 shrink-0 flex items-center justify-center rounded-full border border-black/[0.06] dark:border-white/10 bg-white dark:bg-[#25252a] text-slate-700 dark:text-slate-300 shadow-sm transition-all duration-300 ease-spring hover:bg-slate-50 dark:hover:bg-[#2e2e35] hover:-translate-y-0.5 active:scale-95 disabled:opacity-60 ${adminPasskeyLoading ? 'ring-2 ring-[#0066cc]/40 bg-blue-50/50 dark:bg-blue-900/30' : ''}`}
-                    title="Đăng nhập Admin bằng Passkey"
+                    title={passkey.status || "Đăng nhập Admin bằng Passkey"}
                     aria-label="Đăng nhập admin bằng passkey"
                   >
-                    <Fingerprint className={`h-5 w-5 ${adminPasskeyLoading ? 'animate-pulse text-[#0066cc]' : ''}`} />
+                    <Fingerprint aria-hidden className={`h-5 w-5 ${adminPasskeyLoading ? 'animate-pulse text-[#0066cc]' : ''}`} />
                   </button>
                 </div>
+                {passkey.status && <span role="status" className="sr-only">{passkey.status}</span>}
+                {passkey.error && <p role="alert" className="mt-2 text-xs text-rose-700 dark:text-rose-300">{passkey.error}</p>}
 
               </div>
             </div>

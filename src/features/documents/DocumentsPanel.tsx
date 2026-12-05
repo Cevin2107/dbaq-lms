@@ -1,6 +1,8 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import clsx from "clsx";
 import {
   BookOpen,
@@ -185,9 +187,11 @@ function DocumentThumbnail({ document }: { document: LmsDocument }) {
   );
 }
 
-export function DocumentsPanel() {
-  const [documents, setDocuments] = useState<LmsDocument[]>([]);
-  const [loading, setLoading] = useState(true);
+const emptyDocuments: LmsDocument[] = [];
+
+export function DocumentsPanel({ studentId }: { studentId: string }) {
+  const queryClient = useQueryClient();
+  const queryKey = ["student-documents", studentId];
   const [search, setSearch] = useState("");
   const [gradeFilter, setGradeFilter] = useState(ALL);
   const [subjectFilter, setSubjectFilter] = useState(ALL);
@@ -256,25 +260,34 @@ export function DocumentsPanel() {
     }
   };
 
-  const fetchDocuments = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/documents");
+  const { data, isPending, isFetching, error, refetch } = useQuery<LmsDocument[]>({
+    queryKey,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const res = await fetch("/api/documents", { signal, cache: "no-store" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Không thể tải tài liệu");
-      const fetchedDocs = data.documents || [];
-      setDocuments(fetchedDocs);
+      const fetchedDocs: LmsDocument[] = data.documents ?? [];
+      signal.throwIfAborted();
       cleanupOrphanedProgress(fetchedDocs);
-      cleanupOrphanedCache(fetchedDocs);
-    } catch (error) {
-      setMessage({ type: "error", text: error instanceof Error ? error.message : "Không thể tải tài liệu" });
-    } finally {
-      setLoading(false);
+      void cleanupOrphanedCache(fetchedDocs);
+      return fetchedDocs;
+    },
+  });
+  const documents = data ?? emptyDocuments;
+
+  const addDocument = (document: LmsDocument) => {
+    if (!queryClient.getQueryData<LmsDocument[]>(queryKey)) {
+      void queryClient.invalidateQueries({ queryKey, exact: true });
+      return;
     }
+    void queryClient.cancelQueries({ queryKey, exact: true });
+    queryClient.setQueryData<LmsDocument[]>(queryKey, (current) =>
+      [document, ...(current ?? []).filter((entry) => entry.id !== document.id)]);
   };
 
   useEffect(() => {
-    fetchDocuments();
     return () => {
       clearUploadWaitTimer();
       clearPdfObjectUrl();
@@ -523,7 +536,7 @@ export function DocumentsPanel() {
         if (saveRes.ok) {
           setUploadProgress(100);
           setUploadStatus("Hoàn tất.");
-          setDocuments((current) => [data.document, ...current]);
+          addDocument(data.document);
           setMessage({ type: "success", text: "Liên kết tài liệu thành công." });
           setUploadOpen(false);
           resetUpload();
@@ -596,7 +609,7 @@ export function DocumentsPanel() {
               if (saveRes.ok) {
                 setUploadProgress(100);
                 setUploadStatus("Hoàn tất.");
-                setDocuments((current) => [data.document, ...current]);
+                addDocument(data.document);
                 setMessage({ type: "success", text: "Upload tài liệu thành công." });
                 setUploadOpen(false);
                 resetUpload();
@@ -660,7 +673,7 @@ export function DocumentsPanel() {
               if (data.document) {
                 setUploadProgress(100);
                 setUploadStatus("Hoàn tất.");
-                setDocuments((current) => [data.document, ...current]);
+                addDocument(data.document);
                 setMessage({ type: "success", text: "Upload tài liệu thành công." });
                 setUploadOpen(false);
                 resetUpload();
@@ -888,18 +901,17 @@ export function DocumentsPanel() {
         </div>
       </div>
 
-      {loading ? (
-        <div className="grid gap-6 lg:gap-8 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3, 4, 5, 6].map((item) => (
-            <div key={item} className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 border border-black/5 dark:border-white/5 p-5">
-              <div className="skeleton h-44 rounded-2xl mb-5" />
-              <div className="skeleton h-6 w-3/4 mb-3 rounded-full" />
-              <div className="skeleton h-4 w-full mb-2 rounded-full" />
-              <div className="skeleton h-4 w-2/3 rounded-full" />
-            </div>
-          ))}
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-white p-4 text-sm dark:border-rose-900 dark:bg-[#1d1d1f]">
+          <p role="alert" className="text-rose-700 dark:text-rose-300">{error.message}</p>
+          <button type="button" disabled={isFetching} onClick={() => void refetch()} className="min-h-10 rounded-full px-3 font-semibold text-[#0066cc] hover:bg-blue-50 disabled:opacity-60 dark:text-blue-300 dark:hover:bg-white/10">
+            {isFetching ? "Đang tải…" : "Thử lại"}
+          </button>
         </div>
-      ) : filteredDocuments.length === 0 ? (
+      )}
+      {isPending ? (
+        <PanelLoading label="Đang tải tài liệu…" appearance="grid" />
+      ) : !data ? null : filteredDocuments.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-[2.5rem] bg-white/70 dark:bg-[#18181b]/70 backdrop-blur-2xl shadow-[0_12px_36px_rgba(0,0,0,0.03)] border border-white/80 dark:border-white/10 p-16 text-center animate-fade-in">
           <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-3xl bg-blue-500/10 dark:bg-blue-500/15 text-[#0066cc] dark:text-[#2997ff] border border-blue-500/20">
             <FileText className="h-9 w-9" />

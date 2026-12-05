@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useId, useState, type Dispatch, type SetStateAction } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Check, Lock, Minus, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import { cn } from "@/lib/utils";
 
 type Shift = { id: string; name: string; start_time: string; end_time: string };
@@ -11,6 +13,7 @@ type Schedule = { id: string; day_of_week: number; shift_id: string };
 type ScheduleData = {
   maxShifts: number; shifts: Shift[]; availableSchedules: Schedule[]; myRegistrations: string[]; lockedSchedules: string[];
 };
+export type ScheduleDraft = { selected: string[]; expected: string[] };
 
 const days = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
 
@@ -21,43 +24,37 @@ const legend = [
   { label: "Chưa mở", icon: Minus, style: "border-slate-100 bg-slate-50 text-slate-400 dark:border-white/5 dark:bg-white/5" },
 ] as const;
 
-export function ScheduleRegistrationPanel() {
+export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDraftChange }: {
+  studentId?: string;
+  draft?: ScheduleDraft | null;
+  onDraftChange?: Dispatch<SetStateAction<ScheduleDraft | null>>;
+} = {}) {
   const router = useRouter();
-  const [data, setData] = useState<ScheduleData | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  const panelId = useId();
+  const queryClient = useQueryClient();
+  const queryKey = ["student-schedules", studentId ?? panelId];
+  const [localDraft, setLocalDraft] = useState<ScheduleDraft | null>(null);
+  const draft = onDraftChange ? sharedDraft : localDraft;
+  const setDraft = onDraftChange ?? setLocalDraft;
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setNotice(null);
-    try {
-      const response = await fetch("/api/student/schedules", { signal });
+  const { data, error, isFetching: loading, refetch } = useQuery<ScheduleData>({
+    queryKey,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/student/schedules", { signal, cache: "no-store" });
       if (response.status === 401) {
         const returnPath = window.location.pathname + window.location.search;
         router.replace(`/login?redirect=${encodeURIComponent(returnPath)}`);
-        return;
       }
       if (!response.ok) throw new Error("Không tải được lịch học.");
-      const next: ScheduleData = await response.json();
-      setData(next);
-      setSelected(next.myRegistrations);
-    } catch (error) {
-      if (!signal?.aborted) {
-        setNotice({ text: error instanceof Error ? error.message : "Không tải được lịch học.", error: true });
-      }
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, [router]);
+      return response.json();
+    },
+  });
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
-
+  const selected = draft?.selected ?? data?.myRegistrations ?? [];
   const saved = new Set(data?.myRegistrations);
   const chosen = new Set(selected);
   const taken = new Set(data?.lockedSchedules);
@@ -66,16 +63,24 @@ export function ScheduleRegistrationPanel() {
   const dirty = selected.length !== saved.size || selected.some((id) => !saved.has(id));
   const max = data?.maxShifts ?? 0;
 
-  function reload() {
-    if (!dirty || window.confirm("Bỏ những ca chưa lưu để tải lại lịch?")) void load();
+  async function reload() {
+    if (dirty && !window.confirm("Bỏ những ca chưa lưu để tải lại lịch?")) return;
+    setNotice(null);
+    const result = await refetch({ cancelRefetch: false });
+    if (result.isSuccess) setDraft((current) => current === draft ? null : current);
   }
 
   function toggle(id: string) {
-    if (taken.has(id) || saving || loading) return;
+    if (!data || taken.has(id) || saving || loading) return;
     setNotice(null);
-    if (chosen.has(id)) setSelected((current) => current.filter((item) => item !== id));
-    else if (selected.length >= max) setNotice({ text: `Bạn chỉ có thể chọn tối đa ${max} ca mỗi tuần.`, error: true });
-    else setSelected((current) => [...current, id]);
+    if (!chosen.has(id) && selected.length >= max) {
+      setNotice({ text: `Bạn chỉ có thể chọn tối đa ${max} ca mỗi tuần.`, error: true });
+      return;
+    }
+    const next = chosen.has(id) ? selected.filter((item) => item !== id) : [...selected, id];
+    setDraft(next.length === saved.size && next.every((slot) => saved.has(slot))
+      ? null
+      : { selected: next, expected: draft?.expected ?? data.myRegistrations });
   }
 
   async function save() {
@@ -87,16 +92,17 @@ export function ScheduleRegistrationPanel() {
       const response = await fetch("/api/student/schedules/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scheduleIds: selected, expectedScheduleIds: data.myRegistrations }),
+        body: JSON.stringify({ scheduleIds: selected, expectedScheduleIds: draft?.expected ?? data.myRegistrations }),
       });
       const result = await response.json();
       if (!response.ok) {
         setNotice({ text: result.error || "Không thể lưu lịch.", error: true });
         return;
       }
-      setData({ ...data, myRegistrations: selected });
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData<ScheduleData>(queryKey, (current) => ({ ...(current ?? data), myRegistrations: selected }));
+      setDraft((current) => current === draft ? null : current);
       setNotice({ text: result.warning || "Đã lưu lịch học hằng tuần." });
-      router.refresh();
     } catch (error) {
       console.error("Failed to save student schedule", error);
       setNotice({ text: "Mất kết nối khi lưu. Hãy tải lại để kiểm tra lịch đã đăng ký.", error: true });
@@ -105,7 +111,7 @@ export function ScheduleRegistrationPanel() {
     }
   }
 
-return (
+  return (
     <section aria-labelledby="weekly-registration" className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4 rounded-[2rem] border border-blue-100 bg-gradient-to-br from-white via-blue-50 to-sky-100/70 p-5 dark:border-white/10 dark:from-[#1d1d1f] dark:via-[#17243a] dark:to-blue-950/60 sm:p-8">
         <div className="min-w-0">
@@ -184,13 +190,14 @@ return (
             ) : <p className="p-5 text-sm text-slate-600 dark:text-slate-400">Chưa có ca học nào được cấu hình.</p>}
             <div className="space-y-2 bg-slate-50/70 p-4 dark:bg-white/[0.04]">
               {notice && <p role={notice.error ? "alert" : "status"} className={notice.error ? "text-sm text-rose-700 dark:text-rose-300" : "text-sm text-emerald-700 dark:text-emerald-300"}>{notice.text}</p>}
+              {!notice && error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">Chưa cập nhật được. Lịch gần nhất vẫn đang hiển thị.</p>}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span aria-live="polite" className="text-sm text-slate-600 dark:text-slate-300">
                   {loading ? "Đang tải lịch học…" : dirty ? "Vòng vàng đánh dấu thay đổi chưa lưu." : `Đã đăng ký ${saved.size} ca mỗi tuần.`}
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button variant="ghost" disabled={loading || saving} onClick={reload}>Tải lại</Button>
-                  {dirty && <Button variant="outline" disabled={saving || loading} onClick={() => { setSelected(data.myRegistrations); setNotice(null); }}>Bỏ thay đổi</Button>}
+                  {dirty && <Button variant="outline" disabled={saving || loading} onClick={() => { setDraft(null); setNotice(null); }}>Bỏ thay đổi</Button>}
                   <Button variant="brand" loading={saving} disabled={loading || !dirty || selected.length > max} onClick={save}>Xác nhận đăng ký</Button>
                 </div>
               </div>
@@ -198,10 +205,12 @@ return (
           </div>
         </>
       )}
-      {!data && <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#1d1d1f]">
-        <p role={notice?.error ? "alert" : "status"} className="text-sm">{notice?.text || "Đang tải lịch học…"}</p>
-        {!loading && <Button variant="outline" onClick={reload}>Thử lại</Button>}
-      </div>}
+      {!data && (loading || !error ? <PanelLoading label="Đang tải lịch học…" /> : (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#1d1d1f]">
+          <p role="alert" className="text-sm">{error.message}</p>
+          <Button variant="outline" onClick={reload}>Thử lại</Button>
+        </div>
+      ))}
     </section>
   );
 }

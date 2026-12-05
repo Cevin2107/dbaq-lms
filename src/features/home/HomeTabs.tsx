@@ -1,20 +1,20 @@
 "use client";
 
-import Link from "next/link";
 import Image from "next/image";
+import { useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { BookOpen, CalendarDays, FileText } from "lucide-react";
 import dynamic from "next/dynamic";
-import { AssignmentList } from "@/components/AssignmentList";
-import { ScheduleRegistrationPanel } from "@/features/schedule/ScheduleRegistrationPanel";
+import { ScheduleRegistrationPanel, type ScheduleDraft } from "@/features/schedule/ScheduleRegistrationPanel";
 import { MotivationalQuoteCard } from "@/components/MotivationalQuoteCard";
-import type { Assignment } from "@/lib/types";
+import { LocalTabLink } from "@/components/ui/LocalTabLink";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import { cn } from "@/lib/utils";
 import tutorPortrait from "@/app/bg.jpg";
 
 const DocumentsPanel = dynamic(() => import("@/features/documents/DocumentsPanel").then((module) => module.DocumentsPanel), {
   ssr: false,
-  loading: () => <p role="status" className="p-4 text-sm">Đang tải tài liệu…</p>,
+  loading: () => <PanelLoading label="Đang tải tài liệu…" appearance="grid" />,
 });
 
 const tabs = [
@@ -23,27 +23,29 @@ const tabs = [
   { id: "documents", label: "Tài liệu", icon: FileText, href: "/?tab=documents" },
 ] as const;
 
-export function HomeTabs({ assignments, studentName, greeting, initialNow }: {
-  assignments: Assignment[];
+export function HomeTabs({ assignments, studentId, studentName, greeting }: {
+  assignments: ReactNode;
+  studentId: string;
   studentName?: string;
   greeting: string;
-  initialNow: number;
 }) {
   const params = useSearchParams();
+  const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft | null>(null);
   const activeTab = tabs.find(({ id }) => id === params.get("tab"))?.id ?? "home";
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 pb-10 sm:space-y-6 sm:px-6 md:px-8">
       <nav aria-label="Khu vực học tập" className="grid w-full max-w-lg grid-cols-3 gap-1 rounded-2xl border border-white/60 bg-white/75 p-1 backdrop-blur-xl dark:border-white/10 dark:bg-[#1d1d1f]/85">
         {tabs.map(({ id, label, href, icon: Icon }) => (
-          <Link key={id} href={href} scroll={false} aria-current={activeTab === id ? "page" : undefined}
+          <LocalTabLink key={id} href={href} aria-current={activeTab === id ? "page" : undefined}
             className={cn("flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl px-1 text-sm font-semibold transition-colors",
               activeTab === id ? "bg-[#0066cc] text-white shadow-md shadow-blue-500/20" : "text-slate-600 hover:bg-blue-50 dark:text-slate-300 dark:hover:bg-white/10")}>
             <Icon className="size-4 shrink-0" aria-hidden />{label}
-          </Link>
+          </LocalTabLink>
         ))}
       </nav>
 
+      <div key={activeTab} className="min-w-0 space-y-5 motion-safe:animate-fadeIn sm:space-y-6">
       {activeTab === "home" && (
         <>
           <section aria-labelledby="student-home-heading"
@@ -70,11 +72,12 @@ export function HomeTabs({ assignments, studentName, greeting, initialNow }: {
               <MotivationalQuoteCard />
             </div>
           </section>
-          <AssignmentList assignments={assignments} initialNow={initialNow} />
+            {assignments}
         </>
       )}
-      {activeTab === "schedule" && <ScheduleRegistrationPanel />}
-      {activeTab === "documents" && <DocumentsPanel />}
+      {activeTab === "schedule" && <ScheduleRegistrationPanel studentId={studentId} draft={scheduleDraft} onDraftChange={setScheduleDraft} />}
+      {activeTab === "documents" && <DocumentsPanel studentId={studentId} />}
+      </div>
     </div>
   );
 }

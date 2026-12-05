@@ -26,6 +26,7 @@ export interface ReviewQuestion {
   studentAnswer: string | null;
   isCorrect: boolean | null;
   pointsAwarded?: number;
+  regradeSubAnswers?: Record<string, boolean>;
   subQuestions?: Array<{
     id: string;
     content: string;
@@ -719,9 +720,10 @@ export function StudentAnswerReviewList({
                       const isKeyTrue = keyChoice === "true";
                       const isKeyFalse = keyChoice === "false";
 
-                      const isSubEvaluated = hasAnsweredSub && keyChoice !== null;
-                      const isCorrectSub = isSubEvaluated && studentChoice === keyChoice;
-                      const isIncorrectSub = isSubEvaluated && studentChoice !== keyChoice;
+                      const manualGrade = q.regradeSubAnswers?.[i];
+                      const isSubEvaluated = manualGrade !== undefined || (hasAnsweredSub && keyChoice !== null);
+                      const isCorrectSub = manualGrade ?? (isSubEvaluated && studentChoice === keyChoice);
+                      const isIncorrectSub = isSubEvaluated && !isCorrectSub;
 
                       return (
                         <div
@@ -760,7 +762,7 @@ export function StudentAnswerReviewList({
                                 </span>
 
                                 {/* Đánh giá kết quả (nếu học sinh đã chọn) */}
-                                {hasAnsweredSub && keyChoice !== null && (
+                                {isSubEvaluated && (
                                   <span
                                     className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
                                       isCorrectSub

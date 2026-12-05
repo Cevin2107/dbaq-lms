@@ -19,10 +19,11 @@ import {
 } from "lucide-react";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { Button } from "@/components/ui/Button";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import clsx from "clsx";
 
 import { RegistrationCalendar } from "@/features/admin/schedule/components/RegistrationCalendar";
-import { DAYS, type Shift, type AvailableSchedule, type StudentRegistration, type StudentLimit } from "@/features/admin/schedule/lib/registrationTypes";
+import { DAYS, type Shift, type AvailableSchedule, type StudentRegistration, type StudentLimit, type RegistrationMove } from "@/features/admin/schedule/lib/registrationTypes";
 
 const WORKSPACES = [
   { id: "calendar", label: "Lịch tuần", icon: Calendar },
@@ -55,6 +56,7 @@ export default function TeachingSchedulePage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: "", text: "" });
   const messageTimer = useRef<ReturnType<typeof setTimeout>>();
+  const latestFetch = useRef(0);
 
   const [newShift, setNewShift] = useState({ name: "", start_time: "", end_time: "" });
 
@@ -102,13 +104,14 @@ export default function TeachingSchedulePage() {
   };
 
   const fetchData = useCallback(async (showLoading = true) => {
+    const request = ++latestFetch.current;
     if (showLoading) setLoading(true);
     try {
       const [shiftsRes, availableRes, regsRes, limitsRes] = await Promise.all([
-        fetch("/api/admin/shifts"),
-        fetch("/api/admin/available-schedules"),
-        fetch("/api/admin/schedule-registrations"),
-        fetch("/api/admin/student-limits"),
+        fetch("/api/admin/shifts", { cache: "no-store" }),
+        fetch("/api/admin/available-schedules", { cache: "no-store" }),
+        fetch("/api/admin/schedule-registrations", { cache: "no-store" }),
+        fetch("/api/admin/student-limits", { cache: "no-store" }),
       ]);
 
       if (![shiftsRes, availableRes, regsRes, limitsRes].every((res) => res.ok)) {
@@ -118,6 +121,7 @@ export default function TeachingSchedulePage() {
       const [nextShifts, nextSchedules, nextRegistrations, nextStudents] = await Promise.all([
         shiftsRes.json(), availableRes.json(), regsRes.json(), limitsRes.json(),
       ]);
+      if (request !== latestFetch.current) return false;
       const regMap: Record<string, StudentRegistration[]> = {};
       for (const registration of nextRegistrations) {
         regMap[registration.student_id] = registration.registrations;
@@ -145,12 +149,13 @@ export default function TeachingSchedulePage() {
       setStudentLimits(nextStudents);
       return true;
     } catch (err) {
+      if (request !== latestFetch.current) return false;
       console.error(err);
       showMessage("error", "Lỗi khi tải dữ liệu.");
       if (!showLoading) throw err;
       return false;
     } finally {
-      if (showLoading) setLoading(false);
+      if (request === latestFetch.current) setLoading(false);
     }
   }, []);
 
@@ -161,6 +166,18 @@ export default function TeachingSchedulePage() {
   const refreshCalendar = useCallback(async () => {
     await fetchData(false);
   }, [fetchData]);
+
+  const applyCalendarMove = useCallback(({ studentId, from, to }: RegistrationMove) => {
+    setRegistrationsByStudent((current) => {
+      const entries = current[studentId];
+      if (!entries?.some((entry) => entry.registration_id === from.registration_id &&
+          entry.available_schedule_id === from.available_schedule_id)) return current;
+      return {
+        ...current,
+        [studentId]: entries.map((entry) => entry.registration_id === from.registration_id ? to : entry),
+      };
+    });
+  }, []);
 
   useEffect(() => {
     const dialog = proxyDialog.current;
@@ -426,11 +443,7 @@ export default function TeachingSchedulePage() {
   });
 
   if (loading) {
-    return (
-      <div className="flex h-96 items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-[#0066cc] border-t-transparent" />
-      </div>
-    );
+    return <PanelLoading label="Đang tải lịch đăng ký…" className={adminPageStyle} />;
   }
 
 
@@ -480,7 +493,7 @@ export default function TeachingSchedulePage() {
 
       {workspace === "calendar" && (
         <RegistrationCalendar shifts={shifts} schedules={availableSchedules} students={studentLimits}
-          registrations={registrationsByStudent} onRefresh={refreshCalendar}
+          registrations={registrationsByStudent} onRefresh={refreshCalendar} onMoveConfirmed={applyCalendarMove}
           filter={calendarStudent} onFilterChange={setCalendarStudent}
           onOpenProxy={() => openProxy(calendarStudent)} onOpenSettings={() => setWorkspace("settings")} />
       )}
