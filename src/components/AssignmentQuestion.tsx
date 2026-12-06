@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useState } from "react";
 import clsx from "clsx";
 import { Question } from "@/lib/types";
 import { MathText } from "@/components/MathText";
@@ -13,10 +13,12 @@ interface Props {
   answer: string | undefined;
   essayImage: string | undefined;
   essayImageUploading: boolean;
+  essayImageError?: string;
   locked: boolean;
   onSetChoice: (questionId: string, value: string) => void;
   onSetEssayImageUploading: (questionId: string, isUploading: boolean) => void;
   onSetEssayImage: (questionId: string, url: string | null) => void;
+  onSetEssayImageError: (questionId: string, message: string | null) => void;
   theme: "light" | "dark";
 }
 
@@ -27,14 +29,41 @@ export const AssignmentQuestion = memo(function AssignmentQuestion({
   answer,
   essayImage,
   essayImageUploading,
+  essayImageError,
   locked,
   onSetChoice,
   onSetEssayImageUploading,
   onSetEssayImage,
+  onSetEssayImageError,
   theme,
 }: Props) {
   const isDark = theme === "dark";
   const isAnswered = hasCompleteAnswer(q, answer, essayImage);
+  const [retryFile, setRetryFile] = useState<File | null>(null);
+
+  async function uploadEssayImage(file: File) {
+    if (!file.type.startsWith("image/") || file.size > 10 * 1024 * 1024) {
+      setRetryFile(null);
+      onSetEssayImageError(q.id, "Chọn tệp ảnh có dung lượng tối đa 10 MB.");
+      return;
+    }
+    setRetryFile(file);
+    onSetEssayImageUploading(q.id, true);
+    onSetEssayImageError(q.id, null);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/api/upload-answer-image", { method: "POST", body, signal: AbortSignal.timeout(25_000) });
+      const data = await response.json();
+      if (!response.ok || typeof data.url !== "string" || !data.url) throw new Error("Image upload failed");
+      onSetEssayImage(q.id, data.url);
+      setRetryFile(null);
+    } catch {
+      onSetEssayImageError(q.id, "Ảnh chưa tải lên được. Hãy thử lại hoặc bỏ tệp này.");
+    } finally {
+      onSetEssayImageUploading(q.id, false);
+    }
+  }
 
   return (
     <div
@@ -269,30 +298,30 @@ export const AssignmentQuestion = memo(function AssignmentQuestion({
                   <input
                     type="file"
                     accept="image/*"
+                    aria-label={`Đính kèm ảnh cho câu ${questionNumber}`}
                     className="sr-only"
                     disabled={essayImageUploading}
-                    onChange={async (e) => {
+                    onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
-                      onSetEssayImageUploading(q.id, true);
-                      try {
-                        const fd = new FormData();
-                        fd.append("file", file);
-                        const res = await fetch("/api/upload-answer-image", { method: "POST", body: fd });
-                        const data = await res.json();
-                        if (res.ok && data.url) {
-                          onSetEssayImage(q.id, data.url);
-                        }
-                      } catch {
-                        // silently ignore
-                      } finally {
-                        onSetEssayImageUploading(q.id, false);
-                        e.target.value = "";
-                      }
+                      e.target.value = "";
+                      void uploadEssayImage(file);
                     }}
                   />
                 </label>
               )}
+            </div>
+          )}
+          {locked && essayImageUploading && <p role="status" className="mt-3 text-sm font-medium text-blue-700 dark:text-blue-300">Đang tải ảnh bài làm…</p>}
+          {essayImageError && (
+            <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm dark:border-rose-800 dark:bg-rose-950/45">
+              <p role="alert" className="text-rose-800 dark:text-rose-200">{essayImageError}</p>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {retryFile && <button type="button" onClick={() => void uploadEssayImage(retryFile)}
+                  className="min-h-10 rounded-full px-3 font-semibold text-[#0066cc] hover:bg-white dark:text-blue-300 dark:hover:bg-white/10">Thử tải lại</button>}
+                <button type="button" onClick={() => { setRetryFile(null); onSetEssayImageError(q.id, null); }}
+                  className="min-h-10 rounded-full px-3 font-semibold text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-white/10">Bỏ tệp ảnh</button>
+              </div>
             </div>
           )}
           {/* Show uploaded image when locked */}
@@ -377,6 +406,7 @@ export const AssignmentQuestion = memo(function AssignmentQuestion({
     prev.answer === next.answer &&
     prev.essayImage === next.essayImage &&
     prev.essayImageUploading === next.essayImageUploading &&
+    prev.essayImageError === next.essayImageError &&
     prev.locked === next.locked &&
     prev.theme === next.theme &&
     prev.idx === next.idx &&

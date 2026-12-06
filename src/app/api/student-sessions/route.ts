@@ -159,11 +159,14 @@ export async function PUT(req: Request) {
     const supabase = createClient(url, serviceKey);
 
     // Lấy trạng thái hiện tại để kiểm tra
-    const { data: currentSession } = await supabase
+    const { data: currentSession, error: sessionError } = await supabase
       .from("student_sessions")
       .select("status, exit_count, draft_answers, assignment_id, deadline_at")
       .eq("id", sessionId)
-      .single();
+      .maybeSingle();
+
+    if (sessionError) throw sessionError;
+    if (!currentSession) return NextResponse.json({ error: "Phiên làm bài không còn tồn tại." }, { status: 404 });
 
     // Không cho phép chuyển trạng thái từ "submitted" sang bất kỳ trạng thái nào khác
     if (currentSession?.status === "submitted") {
@@ -236,17 +239,20 @@ export async function PUT(req: Request) {
     }
 
     // Cập nhật session
-    const { error } = await supabase
+    const { data: updated, error } = await supabase
       .from("student_sessions")
       .update(updateData)
       .eq("id", sessionId)
-      .neq("status", "submitted");
+      .neq("status", "submitted")
+      .select("id")
+      .maybeSingle();
 
     if (error) {
       console.error("Session update error:", error);
       return NextResponse.json({ error: "Failed to update session" }, { status: 500 });
     }
 
+    if (!updated) return NextResponse.json({ error: "Phiên làm bài đã thay đổi." }, { status: 409 });
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error("Error updating session:", err);

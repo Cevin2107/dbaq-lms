@@ -26,23 +26,44 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [needsReview, setNeedsReview] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async (signal?: AbortSignal, draft?: { additions: string[]; removals: string[] }) => {
     setLoading(true);
     setLoadFailed(false);
     setNotice(null);
     try {
-      const response = await fetch(endpoint, { signal });
+      const response = await fetch(endpoint, { signal, cache: "no-store" });
       if (!response.ok) throw new Error("Failed to load assignment recipients");
       const payload: { students: Student[]; assignedIds: string[] } = await response.json();
+      if (signal?.aborted) return;
       setStudents(payload.students);
       setSaved(payload.assignedIds);
-      setSelected(payload.assignedIds);
+      if (draft) {
+        const removed = new Set(draft.removals);
+        const eligible = new Set(payload.students.map((student) => student.id));
+        const next = new Set(payload.assignedIds.filter((id) => !removed.has(id)));
+        for (const id of draft.additions) {
+          if (eligible.has(id)) next.add(id);
+        }
+        const dropped = draft.additions.filter((id) => !eligible.has(id)).length;
+        const changed = next.size !== payload.assignedIds.length || payload.assignedIds.some((id) => !next.has(id));
+        setSelected([...next]);
+        const result = changed ? "Kiểm tra lựa chọn rồi bấm Lưu giao bài." : "Danh sách đã cập nhật. Không còn thay đổi cần lưu.";
+        setNotice({ text: dropped ? `${dropped} học sinh đã rời danh sách. ${result}` : result });
+      } else {
+        setSelected(payload.assignedIds);
+      }
+      setNeedsReview(false);
     } catch (error) {
       if (!signal?.aborted) {
         console.error(error);
-        setLoadFailed(true);
+        if (draft) {
+          setNotice({ text: "Không tải được danh sách mới. Lựa chọn của bạn vẫn được giữ. Hãy thử tải lại.", error: true });
+        } else {
+          setLoadFailed(true);
+        }
       }
     } finally {
       if (!signal?.aborted) setLoading(false);
@@ -57,9 +78,9 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
 
   const chosen = new Set(selected);
   const previouslyAssigned = new Set(saved);
-  const additions = selected.filter((id) => !previouslyAssigned.has(id)).length;
-  const removals = saved.filter((id) => !chosen.has(id)).length;
-  const dirty = saved.length !== selected.length || saved.some((id) => !chosen.has(id));
+  const additions = selected.filter((id) => !previouslyAssigned.has(id));
+  const removals = saved.filter((id) => !chosen.has(id));
+  const dirty = additions.length > 0 || removals.length > 0;
   useEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
@@ -80,7 +101,7 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
   }
 
   async function save() {
-    if (!dirty || saving || loading || loadFailed) return;
+    if (!dirty || saving || loading || loadFailed || needsReview) return;
     if (!selected.length && !window.confirm("Gỡ bài tập khỏi toàn bộ học sinh đã được giao?")) return;
     setSaving(true);
     setNotice(null);
@@ -90,8 +111,13 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ assignedIds: selected, expectedIds: saved }),
       });
-      const data = await response.json();
+      if (response.status === 409) {
+        setNeedsReview(true);
+        setNotice({ text: "Danh sách giao bài trên hệ thống đã thay đổi. Tải danh sách mới để đối chiếu với lựa chọn của bạn.", error: true });
+        return;
+      }
       if (!response.ok) {
+        const data = await response.json();
         setNotice({ text: data.error || "Không thể lưu danh sách giao bài.", error: true });
         return;
       }
@@ -162,18 +188,22 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div aria-live="polite" className="text-sm text-slate-600 dark:text-slate-400">
             <span className="font-semibold text-slate-900 dark:text-white">{selected.length} học sinh đã chọn</span>
-            {dirty && <span className="block text-xs">{additions} thêm · {removals} gỡ · Chưa lưu</span>}
+            {dirty && <span className="block text-xs">{additions.length} thêm · {removals.length} gỡ · Chưa lưu</span>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="ghost" disabled={saving || loading} onClick={() => {
-              if (!dirty || window.confirm("Bỏ thay đổi và tải lại danh sách đã giao?")) void load();
-            }}>Tải lại</Button>
-            {hidden && !dirty && saved.length > 0 && !loading && !loadFailed ? (
+            <Button variant={needsReview ? "brand" : "ghost"} disabled={saving || loading} onClick={() => {
+              if (needsReview) {
+                void load(undefined, { additions, removals });
+              } else if (!dirty || window.confirm("Bỏ thay đổi và tải lại danh sách đã giao?")) {
+                void load();
+              }
+            }}>{needsReview ? "Tải danh sách mới" : "Tải lại"}</Button>
+            {hidden && !dirty && saved.length > 0 && !loading && !loadFailed && !needsReview ? (
               <LocalTabLink href="?tab=overview" canLeave={() => !dirty || window.confirm("Bỏ thay đổi danh sách giao bài chưa lưu?")} className="inline-flex min-h-10 items-center rounded-full bg-[#0066cc] px-4 text-sm font-semibold text-white hover:bg-[#005bb5]">
                 Đến cài đặt hiển thị
               </LocalTabLink>
             ) : (
-              <Button variant="brand" loading={saving} disabled={!dirty || loading || loadFailed} onClick={save}>Lưu giao bài</Button>
+              <Button variant={needsReview ? "outline" : "brand"} loading={saving} disabled={!dirty || loading || loadFailed || needsReview} onClick={save}>Lưu giao bài</Button>
             )}
           </div>
         </div>

@@ -11,8 +11,9 @@ import { Clock, Moon, Sun } from "lucide-react";
 import { createClient } from "@supabase/supabase-js";
 import { AssignmentQuestion } from "@/components/AssignmentQuestion";
 import { useTheme } from "@/providers/ThemeProvider";
-import { useToast } from "@/components/ui/Toast";
 import { Footer } from "@/components/Footer";
+import { ExitWorkDialog } from "@/features/assignments/components/ExitWorkDialog";
+import { saveWorkDraft, useExitWork } from "@/features/assignments/hooks/useExitWork";
 import { hasCompleteAnswer } from "@/features/assignments/assignmentStatus";
 
 interface Props {
@@ -65,6 +66,9 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [essayImages, setEssayImages] = useState<Record<string, string>>({});
   const [essayImageUploading, setEssayImageUploading] = useState<Record<string, boolean>>({});
+  const [essayImageErrors, setEssayImageErrors] = useState<Record<string, string>>({});
+  const activeImageUploads = useRef(new Set<string>());
+  const imageUploadFailures = useRef(new Set<string>());
   const [submitting, setSubmitting] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -73,7 +77,6 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   const [startTime] = useState(Date.now());
   const draftKey = useMemo(() => `assignment-draft-${assignment.id}`, [assignment.id]);
   const hasAutoSubmitted = useRef(false);
-  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showMobileQuestionMap, setShowMobileQuestionMap] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
@@ -81,7 +84,6 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   const [isSaving, setIsSaving] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const { theme, toggleTheme } = useTheme();
-  const { addToast } = useToast();
   const questionsRef = useRef(questions);
   const lastSyncedAnswersStr = useRef("{}");
   const draftWrite = useRef<Promise<void>>(Promise.resolve());
@@ -101,6 +103,16 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
     };
   }, []);
 
+  const exitWork = useExitWork({ assignmentId: assignment.id, sessionId, draftKey, flushDraft: async () => {
+    await draftWrite.current;
+    if (!sessionId || !draftReady) throw new Error("Work session not ready");
+    const pending = changedAnswers(answers, lastSyncedAnswersStr.current);
+    if (Object.keys(essayImages).length) {
+      localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers, essayImages, pending }));
+    }
+    await saveWorkDraft(sessionId, pending);
+    lastSyncedAnswersStr.current = JSON.stringify(answers);
+  } });
   const isDark = theme === "dark";
 
   useEffect(() => {
@@ -210,11 +222,13 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
     async function loadDraft() {
       let local: Record<string, string> = {};
       let localSynced = false;
+      let localImages: Record<string, string> = {};
       let pending: Record<string, string> | undefined;
       try {
         const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
         if (saved && (!saved.sessionId || saved.sessionId === sessionId)) {
           local = readDraftAnswers(saved.answers);
+          localImages = readDraftAnswers(saved.essayImages);
           localSynced = saved.synced === true;
           if (saved.pending) pending = readDraftAnswers(saved.pending);
         }
@@ -238,6 +252,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
       if (disposed) return;
       lastSyncedAnswersStr.current = JSON.stringify(synced);
       setAnswers(restored);
+      setEssayImages(localImages);
       setLoadedDraftSession(sessionId);
     }
     void loadDraft();
@@ -249,18 +264,18 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   }, [sessionId, draftKey]);
 
   useEffect(() => {
-    if (!draftReady || hasSubmitted || Object.keys(answers).length === 0) return;
+    if (!draftReady || hasSubmitted || (!Object.keys(answers).length && !Object.keys(essayImages).length && lastSaveTime === null)) return;
     try {
       const pending = changedAnswers(answers, lastSyncedAnswersStr.current);
-      localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers, pending, synced: !Object.keys(pending).length }));
+      localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers, essayImages, pending, synced: !Object.keys(pending).length }));
       setLastSaveTime(Date.now());
     } catch (err) {
       console.error("Local storage save error:", err);
     }
-  }, [answers, sessionId, draftKey, draftReady, hasSubmitted]);
+  }, [answers, essayImages, sessionId, draftKey, draftReady, hasSubmitted]);
 
   useEffect(() => {
-    if (!draftReady || !sessionId || !isOnline || hasSubmitted || submitting) return;
+    if (!draftReady || !sessionId || !isOnline || hasSubmitted || submitting || exitWork.busy) return;
 
     const currentAnswersStr = JSON.stringify(answers);
     if (currentAnswersStr === lastSyncedAnswersStr.current || !Object.keys(answers).length) return;
@@ -277,12 +292,13 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ draftAnswers: pending }),
+            signal: AbortSignal.timeout(10_000),
           });
           if (res.status === 409) return;
           if (!res.ok) throw new Error(`Draft sync failed (${res.status})`);
           lastSyncedAnswersStr.current = currentAnswersStr;
           if (!disposed && !submitInFlight.current) {
-            localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers, synced: true }));
+            localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers, essayImages, synced: true }));
           }
         } catch (err) {
           console.error("Sync draft error:", err);
@@ -298,7 +314,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [answers, draftKey, draftReady, sessionId, isOnline, hasSubmitted, submitting]);
+  }, [answers, essayImages, draftKey, draftReady, sessionId, isOnline, hasSubmitted, submitting, exitWork.busy]);
 
   // Đồng bộ realtime tức thì khi giáo viên/admin thay đổi câu hỏi, số câu, hình ảnh, đáp án...
   useEffect(() => {
@@ -386,9 +402,14 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
     .map((question) => question.id)), [nonSectionQuestions, answers, essayImages]);
   const answeredCount = completedIds.size;
   const firstUnanswered = nonSectionQuestions.find((question) => !completedIds.has(question.id));
+  const uploadingImages = nonSectionQuestions.some((question) => essayImageUploading[question.id]);
+  const failedImageQuestion = nonSectionQuestions.find((question) => essayImageErrors[question.id]);
+  const waitingForImages = uploadingImages || Boolean(failedImageQuestion);
 
   const handleSubmit = useCallback(async () => {
-    if (submitInFlight.current || !draftReady || !studentName || !sessionId) return;
+    if (submitInFlight.current || nonSectionQuestions.some(({ id }) =>
+      activeImageUploads.current.has(id) || imageUploadFailures.current.has(id)) ||
+        !draftReady || !studentName || !sessionId) return;
     submitInFlight.current = true;
     setSubmitting(true);
     setSubmitError("");
@@ -418,14 +439,14 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
         setSubmitting(false);
       }
     }
-  }, [assignment.id, studentName, sessionId, draftReady, answers, essayImages, startTime, draftKey]);
+  }, [assignment.id, studentName, sessionId, draftReady, answers, essayImages, startTime, draftKey, nonSectionQuestions]);
 
   useEffect(() => {
-    if (timeUp && draftReady && studentName && !hasAutoSubmitted.current) {
+    if (timeUp && draftReady && studentName && !exitWork.busy && !waitingForImages && !hasAutoSubmitted.current) {
       hasAutoSubmitted.current = true;
       void handleSubmit();
     }
-  }, [timeUp, draftReady, studentName, handleSubmit]);
+  }, [timeUp, draftReady, studentName, handleSubmit, exitWork.busy, waitingForImages]);
 
   useEffect(() => {
     if (!sessionId || !studentName) return;
@@ -473,7 +494,19 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   }, [sessionId]);
 
   const handleSetEssayImageUploading = useCallback((qid: string, isUploading: boolean) => {
+    if (isUploading) activeImageUploads.current.add(qid);
+    else activeImageUploads.current.delete(qid);
     setEssayImageUploading(prev => ({ ...prev, [qid]: isUploading }));
+  }, []);
+  const handleSetEssayImageError = useCallback((qid: string, message: string | null) => {
+    if (message) imageUploadFailures.current.add(qid);
+    else imageUploadFailures.current.delete(qid);
+    setEssayImageErrors((current) => {
+      const next = { ...current };
+      if (message) next[qid] = message;
+      else delete next[qid];
+      return next;
+    });
   }, []);
 
   const handleSetEssayImage = useCallback((qid: string, url: string | null) => {
@@ -486,38 +519,6 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   const scrollToQuestion = (questionId: string) => {
     const el = document.getElementById(`q-${questionId}`);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
-
-  const handleExitClick = (e: React.MouseEvent) => {
-    e.preventDefault();
-    if (answeredCount > 0) {
-      setShowExitConfirm(true);
-    } else {
-      handleExitConfirm(false);
-    }
-  };
-
-  const handleExitConfirm = async (saveProgress: boolean) => {
-    if (saveProgress && sessionId) {
-      try { await fetch("/api/student-sessions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId, status: "exited" }) }); } catch(e){}
-      localStorage.removeItem(`session-${assignment.id}`);
-      localStorage.removeItem(`student-name-${assignment.id}`);
-    } else {
-      if (sessionId) {
-        try { await fetch(`/api/student-sessions/${sessionId}`, { method: "DELETE" }); } catch(e){}
-      }
-      localStorage.removeItem(draftKey);
-      localStorage.removeItem(`session-${assignment.id}`);
-      localStorage.removeItem(`student-name-${assignment.id}`);
-    }
-    setShowExitConfirm(false);
-    addToast({
-      title: "Đã thoát bài làm",
-      description: saveProgress ? "Tiến trình làm bài của bạn đã được lưu lại." : "Đã thoát khỏi trang bài làm.",
-      variant: "info",
-      duration: 3500,
-    });
-    router.push("/");
   };
 
   return (
@@ -581,7 +582,9 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
               )}
               
               <button
-                onClick={handleExitClick}
+                type="button" aria-label="Rời bài làm"
+                disabled={!draftReady || submitting || uploadingImages}
+                onClick={exitWork.show}
                 className={clsx(
                   "flex items-center justify-center gap-1.5 rounded-full px-4 py-2 sm:py-2 text-xs sm:text-sm font-semibold transition-all duration-300 ease-spring border shadow-sm hover:-translate-y-0.5 active:scale-95",
                   isDark ? "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:text-white" : "bg-white border-black/[0.06] text-slate-700 hover:bg-slate-50"
@@ -605,33 +608,9 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
         </div>
       </div>
 
-      {showExitConfirm && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-md" onClick={() => setShowExitConfirm(false)} />
-          <div className={clsx("relative z-10 w-full max-w-sm rounded-[2rem] p-6 shadow-[0_8px_32px_rgba(0,0,0,0.12)] animate-in zoom-in-95 duration-200 border", isDark ? "bg-[#1d1d1f] border-white/5" : "bg-white/90 backdrop-blur-xl border-black/5")}>
-            <div className="mb-6 flex flex-col items-center text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-500/20 text-amber-500 mb-4 ring-8 ring-amber-500/10">
-                <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
-              </div>
-              <h3 className={clsx("text-[19px] font-bold tracking-[-0.01em] mb-1", isDark ? "text-white" : "text-slate-900")}>Thoát bài ngay?</h3>
-              <p className={clsx("text-[15px]", isDark ? "text-slate-400" : "text-slate-500")}>Bạn đã làm {answeredCount}/{nonSectionQuestions.length} câu. Tiến trình có thể lưu lại được.</p>
-            </div>
-            <div className="space-y-3">
-              <button onClick={() => handleExitConfirm(true)} className="w-full rounded-full bg-[#0066cc] hover:bg-[#005bb5] px-4 py-3.5 text-[15px] font-bold text-white transition-all shadow-sm hover:shadow-md active:scale-[0.98]">
-                Lưu và thoát (Tiếp tục sau)
-              </button>
-              <button onClick={() => handleExitConfirm(false)} className={clsx("w-full rounded-full border px-4 py-3.5 text-[15px] font-bold transition-all active:scale-[0.98]", isDark ? "border-red-500/20 text-red-400 bg-red-500/10 hover:bg-red-500/20" : "border-red-200 text-red-600 bg-red-50 hover:bg-red-100")}>
-                Xoá bài (Làm lại từ đầu)
-              </button>
-              <button onClick={() => setShowExitConfirm(false)} className={clsx("w-full rounded-full px-4 py-3.5 text-[15px] font-bold transition-all active:scale-[0.98]", isDark ? "text-slate-400 hover:text-white hover:bg-white/10" : "text-slate-500 hover:text-slate-800 hover:bg-slate-100")} >
-                Hủy, quay lại bài
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {exitWork.open && !submitting && <ExitWorkDialog answered={answeredCount} total={nonSectionQuestions.length}
+        busy={exitWork.busy} error={exitWork.error} hasImages={Object.keys(essayImages).length > 0}
+        onClose={exitWork.close} onExit={(save) => { void exitWork.exit(save); }} />}
 
       {showSubmitConfirm && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200">
@@ -665,6 +644,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
                   setShowSubmitConfirm(false);
                   void handleSubmit();
                 }} 
+                disabled={waitingForImages || submitting}
                 className="w-full rounded-full bg-[#0066cc] hover:bg-[#005bb5] px-4 py-3.5 text-[15px] font-bold text-white transition-all shadow-sm hover:shadow-md active:scale-[0.98]"
               >
                 Xác nhận nộp bài
@@ -698,9 +678,11 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
                   answer={answers[q.id]}
                   essayImage={essayImages[q.id]}
                   essayImageUploading={essayImageUploading[q.id] || false}
+                  essayImageError={essayImageErrors[q.id]}
                   locked={locked || !draftReady || submitting}
                   onSetChoice={setChoice}
                   onSetEssayImageUploading={handleSetEssayImageUploading}
+                  onSetEssayImageError={handleSetEssayImageError}
                   onSetEssayImage={handleSetEssayImage}
                   theme={theme}
                 />
@@ -725,16 +707,23 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
                   <p className="mt-1 text-[14px] font-bold text-amber-500">Còn {nonSectionQuestions.length - answeredCount} câu chưa làm!</p>
                 )}
                 {submitError && <p role="alert" className="mt-2 text-sm font-semibold text-rose-700 dark:text-rose-300">{submitError}</p>}
+                {uploadingImages && <p role="status" className="mt-2 text-sm font-semibold text-blue-700 dark:text-blue-300">
+                  {timeUp ? "Đã hết giờ. Bài sẽ được nộp sau khi tải ảnh xong." : "Đang tải ảnh. Bạn có thể nộp khi ảnh đã tải xong."}
+                </p>}
+                {!uploadingImages && failedImageQuestion && <button type="button" onClick={() => scrollToQuestion(failedImageQuestion.id)}
+                  className="mt-2 min-h-11 text-left text-sm font-semibold text-rose-700 underline underline-offset-2 dark:text-rose-300">
+                  Kiểm tra ảnh chưa tải được
+                </button>}
               </div>
               <button
                 className={clsx(
                   "w-full sm:w-auto min-w-[200px] rounded-full px-8 py-4 text-[15px] sm:text-base font-bold transition-all duration-300 shadow-sm active:scale-[0.98]",
-                  !draftReady || submitting || (locked && !submitError)
+                  !draftReady || submitting || waitingForImages || (locked && !submitError)
                     ? isDark ? "cursor-not-allowed bg-slate-700 text-slate-500 shadow-none border border-slate-600" : "cursor-not-allowed bg-slate-100 text-slate-400 shadow-none"
                     : "bg-[#0066cc] text-white hover:bg-[#005bb5] hover:shadow-md"
                 )}
                 type="button"
-                disabled={!draftReady || submitting || (locked && !submitError)}
+                disabled={!draftReady || submitting || waitingForImages || (locked && !submitError)}
                 onClick={() => { if (locked) void handleSubmit(); else setShowSubmitConfirm(true); }}
               >
                 {submitting ? (
@@ -745,7 +734,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
                     </svg>
                     Đang nộp bài...
                   </span>
-                ) : submitError ? "Thử nộp lại" : locked ? "Đã khóa" : !draftReady ? "Đang tải bản nháp…" : "Nộp bài ngay"}
+                ) : uploadingImages ? "Đang chờ ảnh…" : failedImageQuestion ? "Cần kiểm tra ảnh" : submitError ? "Thử nộp lại" : locked ? "Đã khóa" : !draftReady ? "Đang tải bản nháp…" : "Nộp bài ngay"}
               </button>
             </div>
           </div>
@@ -854,7 +843,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
       <Footer className="mt-12" />
       
       {/* Mobile Floating Question Map Button */}
-      {!hasSubmitted && !locked && (
+      {!hasSubmitted && !locked && !waitingForImages && (
         <div className="fixed bottom-5 right-5 lg:hidden z-30">
           <button
             onClick={() => setShowMobileQuestionMap(true)}

@@ -22,7 +22,9 @@ import {
 } from "lucide-react";
 import clsx from "clsx";
 import Link from "next/link";
-import { useToast } from "@/components/ui/Toast";
+import { ExitWorkDialog } from "@/features/assignments/components/ExitWorkDialog";
+import { saveWorkDraft, useExitWork } from "@/features/assignments/hooks/useExitWork";
+import { useAssignmentTimer } from "@/features/assignments/hooks/useAssignmentTimer";
 
 interface Props {
   assignment: Assignment;
@@ -69,8 +71,6 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     return initialQuestions.filter((q) => q.type !== "section");
   }, [initialQuestions]);
 
-  const [shuffleKey, setShuffleKey] = useState(0);
-
   // Prepared questions (shuffled if needed)
   const preparedQuestions = useMemo(() => {
     let list = [...nonSectionQuestions];
@@ -79,7 +79,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nonSectionQuestions, quizConfig.shuffleQuestions, shuffleKey]);
+  }, [nonSectionQuestions, quizConfig.shuffleQuestions]);
 
   // Map each question's display options & letter mapping for shuffleOptions
   // Display letter (A, B, C, D) -> original index (0, 1, 2, 3) -> original letter
@@ -125,7 +125,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preparedQuestions, quizConfig.shuffleOptions, shuffleKey]);
+  }, [preparedQuestions, quizConfig.shuffleOptions]);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -134,19 +134,17 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [sessionError, setSessionError] = useState(false);
+  const [sessionMissing, setSessionMissing] = useState(false);
   const [draftReady, setDraftReady] = useState(false);
   const submitInFlight = useRef(false);
   const hasAutoSubmitted = useRef(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const autoAdvanceTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const { addToast } = useToast();
 
   // Timer
   const hasTimer = Boolean(assignment.durationMinutes);
-  const [remaining, setRemaining] = useState(
-    hasTimer ? (assignment.durationMinutes ?? 0) * 60 : 0
-  );
+  const { remaining, timeUp, deadlineError, refreshDeadline } = useAssignmentTimer(sessionId, hasTimer && draftReady);
+  const readyToWork = draftReady && (!hasTimer || remaining !== null);
 
   const currentQ = preparedQuestions[currentIndex];
   const totalQuestions = preparedQuestions.length;
@@ -155,15 +153,22 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
   const draftKey = useMemo(() => `quiz-draft-${assignment.id}`, [assignment.id]);
   const hasLoadedDraftRef = useRef(false);
+  const initializing = useRef(false);
+  const draftWrite = useRef<Promise<void>>(Promise.resolve());
+  const exitWork = useExitWork({ assignmentId: assignment.id, sessionId, draftKey, flushDraft: async () => {
+    await draftWrite.current;
+    if (!sessionId || !draftReady) throw new Error("Quiz session not ready");
+    await saveWorkDraft(sessionId, answers);
+  } });
 
   // Session registration & Draft restoration
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (initializing.current) return;
+    initializing.current = true;
     const savedName = localStorage.getItem(`student-name-${assignment.id}`) || initialStudentName;
     const savedSessionId = localStorage.getItem(`session-${assignment.id}`);
 
     if (savedName) setStudentName(savedName);
-    if (savedSessionId) setSessionId(savedSessionId);
 
     const initOrResumeSession = async () => {
       let activeSessionId = savedSessionId;
@@ -176,22 +181,30 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
               assignmentId: assignment.id,
               studentName: savedName || studentName || "Học sinh",
             }),
+            signal: AbortSignal.timeout(10_000),
           });
           if (res.ok) {
-            const data = await res.json();
-            if (data.session?.id) {
-              activeSessionId = data.session.id;
-              setSessionId(data.session.id);
-              localStorage.setItem(`session-${assignment.id}`, data.session.id);
+            const createdId: unknown = (await res.json()).sessionId;
+            if (typeof createdId === "string" && createdId) {
+              activeSessionId = createdId;
+              localStorage.setItem(`session-${assignment.id}`, createdId);
+              localStorage.setItem(`student-name-${assignment.id}`, savedName || studentName);
             }
           }
         } else {
           // Keep active status
-          fetch("/api/student-sessions", {
+          const response = await fetch("/api/student-sessions", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ sessionId: activeSessionId, status: "active" }),
-          }).catch(() => {});
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (response.status === 404) {
+            localStorage.removeItem(`session-${assignment.id}`);
+            setSessionMissing(true);
+            return;
+          }
+          if (!response.ok) throw new Error(`Resume failed (${response.status})`);
         }
 
         if (!activeSessionId) {
@@ -199,6 +212,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
           return;
         }
         setSessionError(false);
+        setSessionId(activeSessionId);
 
         // Restore draft answers if available
         if (activeSessionId && !hasLoadedDraftRef.current) {
@@ -269,25 +283,10 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     initOrResumeSession();
   }, [assignment.id, initialStudentName, studentName, draftKey, preparedQuestions, questionOptionsMap]);
 
-  // Countdown timer
-  useEffect(() => {
-    if (!hasTimer || remaining <= 0) return;
-    const interval = setInterval(() => {
-      setRemaining((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [hasTimer, remaining]);
-
   // Submit handler
   const handleFinish = useCallback(
     async (finalAnswers: Record<string, string>) => {
-      if (!draftReady || submitInFlight.current) return;
+      if (!readyToWork || submitInFlight.current) return;
       submitInFlight.current = true;
       setSubmitting(true);
       setSubmitError("");
@@ -328,84 +327,16 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
         }
       }
     },
-    [assignment.id, studentName, sessionId, startTime, draftReady, draftKey, router]
+    [assignment.id, studentName, sessionId, startTime, readyToWork, draftKey, router]
   );
-
-  const handleRestartQuiz = () => {
-    if (autoAdvanceTimerRef.current) {
-      clearTimeout(autoAdvanceTimerRef.current);
-      autoAdvanceTimerRef.current = null;
-    }
-    setAnswers({});
-    setFeedbacks({});
-    setCurrentIndex(0);
-    setSubmitting(false);
-    setSubmitError("");
-    hasAutoSubmitted.current = false;
-    setShuffleKey((prev) => prev + 1);
-    try {
-      localStorage.removeItem(draftKey);
-      if (sessionId) {
-        fetch(`/api/student-sessions/${sessionId}/draft`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ draftAnswers: {}, reset: true }),
-        }).catch(() => {});
-      }
-    } catch {}
-    if (hasTimer) {
-      setRemaining((assignment.durationMinutes ?? 0) * 60);
-    }
-  };
 
   // Time up auto finish
   useEffect(() => {
-    if (hasTimer && remaining === 0 && draftReady && !hasAutoSubmitted.current) {
+    if (timeUp && readyToWork && !exitWork.busy && !hasAutoSubmitted.current) {
       hasAutoSubmitted.current = true;
       void handleFinish(answers);
     }
-  }, [hasTimer, remaining, draftReady, answers, handleFinish]);
-
-  // Exit handlers
-  const handleExitClick = (e: React.MouseEvent) => {
-    e.preventDefault();
-    if (answeredCount > 0) {
-      setShowExitConfirm(true);
-    } else {
-      handleExitConfirm(false);
-    }
-  };
-
-  const handleExitConfirm = async (saveProgress: boolean) => {
-    if (saveProgress && sessionId) {
-      try {
-        await fetch("/api/student-sessions", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId, status: "exited" }),
-        });
-      } catch (e) {}
-      localStorage.removeItem(`session-${assignment.id}`);
-      localStorage.removeItem(`student-name-${assignment.id}`);
-    } else {
-      if (sessionId) {
-        try {
-          await fetch(`/api/student-sessions/${sessionId}`, { method: "DELETE" });
-        } catch (e) {}
-      }
-      localStorage.removeItem(`session-${assignment.id}`);
-      localStorage.removeItem(`student-name-${assignment.id}`);
-      localStorage.removeItem(draftKey);
-    }
-    setShowExitConfirm(false);
-    addToast({
-      title: "Đã thoát bài làm",
-      description: saveProgress ? "Tiến trình làm bài của bạn đã được lưu lại." : "Đã thoát khỏi trang bài làm.",
-      variant: "info",
-      duration: 3500,
-    });
-    router.push("/");
-  };
+  }, [timeUp, readyToWork, answers, handleFinish, exitWork.busy]);
 
   // Audio effects
   const playSound = (isCorrect: boolean) => {
@@ -467,7 +398,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
   // Choice selection
   const handleSelectOption = (choiceLetter: string) => {
-    if (!currentQ || currentFeedback || submitting || !draftReady || (hasTimer && remaining === 0)) return;
+    if (!currentQ || currentFeedback || submitting || !readyToWork || timeUp) return;
 
     // Retrieve correct display choice from questionOptionsMap
     const questionConfig = questionOptionsMap[currentQ.id];
@@ -492,11 +423,14 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     try {
       localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers: nextAnswers }));
       if (sessionId) {
-        fetch(`/api/student-sessions/${sessionId}/draft`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ draftAnswers: { [currentQ.id]: originalLetter } }),
-        }).catch(() => {});
+        draftWrite.current = draftWrite.current.then(async () => {
+          await fetch(`/api/student-sessions/${sessionId}/draft`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ draftAnswers: { [currentQ.id]: originalLetter } }),
+            signal: AbortSignal.timeout(10_000),
+          });
+        }).catch((cause) => console.warn("Unable to sync quiz draft", cause));
       }
     } catch {}
 
@@ -595,13 +529,13 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
               <div
                 className={clsx(
                   "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black border transition-all",
-                  remaining <= 300
+                  remaining !== null && remaining <= 300
                     ? "bg-red-500/10 text-red-600 border-red-500/20 animate-pulse"
                     : "bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300 border-black/5 dark:border-white/10"
                 )}
               >
                 <Clock className="h-3.5 w-3.5" />
-                <span>{formatClock(remaining)}</span>
+                <span aria-label={remaining === null ? "Đang đồng bộ thời gian" : undefined}>{remaining === null ? "—:—" : formatClock(remaining)}</span>
               </div>
             )}
 
@@ -615,7 +549,11 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
             </button>
 
             <button
-              onClick={handleExitClick}
+              type="button" aria-label="Rời bài làm" disabled={!draftReady || submitting}
+              onClick={() => {
+                if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+                exitWork.show();
+              }}
               className={clsx(
                 "flex items-center justify-center gap-1.5 rounded-full px-4 py-2 sm:py-2 text-xs sm:text-sm font-semibold transition-all duration-300 ease-spring border shadow-sm hover:-translate-y-0.5 active:scale-95",
                 isDark ? "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:text-white" : "bg-white border-black/[0.06] text-slate-700 hover:bg-slate-50"
@@ -640,6 +578,20 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
       {/* Main interactive question area */}
       <main className="flex-1 max-w-[1000px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 flex flex-col justify-center">
+        {!draftReady && !sessionError && !sessionMissing && <p role="status" className="mb-3 text-sm text-slate-600 dark:text-slate-300">Đang mở phiên và tải bản nháp…</p>}
+        {sessionMissing && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-amber-50 p-4 dark:bg-amber-950/40">
+            <p role="alert" className="text-sm font-semibold text-amber-900 dark:text-amber-200">Phiên làm bài cũ không còn. Quay lại trang bắt đầu để mở phiên hợp lệ.</p>
+            <Button variant="brand" asChild><Link href={`/assignments/${assignment.id}/start`}>Về trang bắt đầu</Link></Button>
+          </div>
+        )}
+        {deadlineError && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-amber-50 p-4 dark:bg-amber-950/40">
+            <p role="alert" className="text-sm font-semibold text-amber-900 dark:text-amber-200">Chưa lấy được thời gian còn lại của phiên.</p>
+            <Button variant="outline" type="button" onClick={refreshDeadline}>Đồng bộ thời gian</Button>
+          </div>
+        )}
+        {hasTimer && draftReady && remaining === null && !deadlineError && <p role="status" className="mb-3 text-sm text-slate-600 dark:text-slate-300">Đang đồng bộ thời gian làm bài…</p>}
         {sessionError && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-rose-50 p-4 dark:bg-rose-950/40">
             <p role="alert" className="text-sm font-semibold text-rose-700 dark:text-rose-300">Chưa kết nối được phiên làm bài.</p>
@@ -714,12 +666,12 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
               <button
                 key={opt.letter}
                 type="button"
-                role="button"
-                disabled={isAnswered || submitting || !draftReady || (hasTimer && remaining === 0)}
+                disabled={isAnswered || submitting || !readyToWork || timeUp}
                 onClick={() => handleSelectOption(opt.letter)}
                 className={clsx(
                   "group relative flex items-start gap-3.5 p-4 sm:p-5 rounded-[2rem] border backdrop-blur-xl text-left transition-all duration-300 w-full min-h-[68px] h-auto select-text active:scale-[0.99] outline-none",
-                  cardStyle
+                  cardStyle,
+                  !readyToWork && "cursor-not-allowed opacity-60",
                 )}
                 aria-label={`Đáp án ${opt.letter}`}
               >
@@ -844,34 +796,9 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
         )}
       </main>
 
-      {/* Exit Confirmation Modal */}
-      {showExitConfirm && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-md" onClick={() => setShowExitConfirm(false)} />
-          <div className={clsx("relative z-10 w-full max-w-sm rounded-[2rem] p-6 shadow-[0_8px_32px_rgba(0,0,0,0.12)] animate-in zoom-in-95 duration-200 border", isDark ? "bg-[#1d1d1f] border-white/5" : "bg-white/90 backdrop-blur-xl border-black/5")}>
-            <div className="mb-6 flex flex-col items-center text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-500/20 text-amber-500 mb-4 ring-8 ring-amber-500/10">
-                <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
-              </div>
-              <h3 className={clsx("text-[19px] font-bold tracking-[-0.01em] mb-1", isDark ? "text-white" : "text-slate-900")}>Thoát bài ngay?</h3>
-              <p className={clsx("text-[15px]", isDark ? "text-slate-400" : "text-slate-500")}>Bạn đã làm {answeredCount}/{totalQuestions} câu. Tiến trình có thể lưu lại được.</p>
-            </div>
-            <div className="space-y-3">
-              <button onClick={() => handleExitConfirm(true)} className="w-full rounded-full bg-[#0066cc] hover:bg-[#005bb5] px-4 py-3.5 text-[15px] font-bold text-white transition-all shadow-sm hover:shadow-md active:scale-[0.98]">
-                Lưu và thoát (Tiếp tục sau)
-              </button>
-              <button onClick={() => handleExitConfirm(false)} className={clsx("w-full rounded-full border px-4 py-3.5 text-[15px] font-bold transition-all active:scale-[0.98]", isDark ? "border-red-500/20 text-red-400 bg-red-500/10 hover:bg-red-500/20" : "border-red-200 text-red-600 bg-red-50 hover:bg-red-100")}>
-                Xoá bài (Làm lại từ đầu)
-              </button>
-              <button onClick={() => setShowExitConfirm(false)} className={clsx("w-full rounded-full px-4 py-3.5 text-[15px] font-bold transition-all active:scale-[0.98]", isDark ? "text-slate-400 hover:text-white hover:bg-white/10" : "text-slate-500 hover:text-slate-800 hover:bg-slate-100")} >
-                Hủy, quay lại bài
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {exitWork.open && !submitting && <ExitWorkDialog answered={answeredCount} total={totalQuestions}
+        busy={exitWork.busy} error={exitWork.error} onClose={exitWork.close}
+        onExit={(save) => { void exitWork.exit(save); }} />}
     </div>
   );
 }

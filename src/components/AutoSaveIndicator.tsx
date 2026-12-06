@@ -15,7 +15,7 @@ export function AutoSaveIndicator({ lastSaveTime, isSaving, isOnline = true }: A
 
   useEffect(() => {
     if (!isOnline) {
-      setDisplayText("Mất kết nối - Đã lưu cục bộ");
+      setDisplayText(lastSaveTime ? "Ngoại tuyến · Có bản nháp trên thiết bị" : "Đang ngoại tuyến");
       setShowIndicator(true);
       return;
     }
@@ -27,7 +27,7 @@ export function AutoSaveIndicator({ lastSaveTime, isSaving, isOnline = true }: A
     }
 
     if (lastSaveTime) {
-      setDisplayText("Đã lưu bài làm an toàn");
+      setDisplayText("Đã lưu nháp trên thiết bị");
       setShowIndicator(true);
       
       // Hide after 3 seconds
@@ -37,6 +37,7 @@ export function AutoSaveIndicator({ lastSaveTime, isSaving, isOnline = true }: A
       
       return () => clearTimeout(timeout);
     }
+    setShowIndicator(false);
   }, [isSaving, lastSaveTime, isOnline]);
 
   if (!showIndicator) return null;

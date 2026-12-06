@@ -23,6 +23,7 @@ export default function SettingsPage() {
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const [passkeyName, setPasskeyName] = useState("");
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [revokingPasskeyId, setRevokingPasskeyId] = useState<string | null>(null);
   const [passkeyListLoading, setPasskeyListLoading] = useState(false);
   const [passkeys, setPasskeys] = useState<PasskeyDevice[]>([]);
 
@@ -117,21 +118,26 @@ export default function SettingsPage() {
   };
 
   const handleRevokePasskey = async (id: string) => {
+    if (passkeyLoading || revokingPasskeyId) return;
     if (!confirm("Bạn có chắc chắn muốn thu hồi thiết bị này không?")) return;
-    setPasskeyLoading(true);
+    setRevokingPasskeyId(id);
     try {
-      const res = await fetch(`/api/admin/passkeys?id=${id}`, { method: "DELETE" });
-      const data = await res.json();
+      const res = await fetch(`/api/admin/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" });
       if (!res.ok) {
-        throw new Error(data.error || "Không thể thu hồi passkey");
+        if (res.status === 401) {
+          setToast({ message: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để thu hồi passkey.", type: "error" });
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
       }
 
+      setPasskeys((current) => current.filter((item) => item.id !== id));
       setToast({ message: "Thu hồi thiết bị thành công!", type: "success" });
-      await loadPasskeys();
-    } catch (err: any) {
-      setToast({ message: err.message || "Không thể thu hồi passkey", type: "error" });
+    } catch (error) {
+      console.error("Error revoking admin passkey:", error);
+      setToast({ message: "Không thể thu hồi passkey. Hãy thử lại.", type: "error" });
     } finally {
-      setPasskeyLoading(false);
+      setRevokingPasskeyId(null);
     }
   };
 
@@ -246,7 +252,7 @@ export default function SettingsPage() {
                 <Button 
                   type="button" 
                   onClick={handleRegisterPasskey} 
-                  disabled={passkeyLoading} 
+                  disabled={passkeyLoading || revokingPasskeyId !== null}
                   className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-7 py-2.5 shadow-lg shadow-emerald-600/25 transition-all active:scale-[0.98]"
                 >
                   <Fingerprint className="h-4 w-4 mr-2" /> {passkeyLoading ? "Đang xử lý..." : "Đăng ký Passkey mới"}
@@ -273,14 +279,14 @@ export default function SettingsPage() {
                   {passkeys.map((item) => (
                     <div 
                       key={item.id} 
-                      className="flex items-center justify-between rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3.5 transition-all hover:border-slate-300 dark:hover:border-white/20"
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3 transition-all hover:border-slate-300 dark:hover:border-white/20 sm:p-3.5"
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                         <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
                           <Fingerprint className="w-4 h-4" />
                         </div>
-                        <div>
-                          <p className="text-xs font-bold text-slate-900 dark:text-white">{item.name || "Thiết bị không tên"}</p>
+                        <div className="min-w-0">
+                          <p className="break-words text-xs font-bold text-slate-900 dark:text-white">{item.name || "Thiết bị không tên"}</p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Ngày tạo: {new Date(item.created_at).toLocaleString("vi-VN")}</p>
                         </div>
                       </div>
@@ -289,10 +295,13 @@ export default function SettingsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleRevokePasskey(item.id)}
-                        disabled={passkeyLoading}
-                        className="text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-full text-xs font-semibold px-3"
+                        disabled={passkeyLoading || revokingPasskeyId !== null}
+                        loading={revokingPasskeyId === item.id}
+                        aria-label={`Thu hồi passkey của ${item.name || "thiết bị không tên"}`}
+                        className="min-h-11 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40 sm:px-3"
                       >
-                        <Trash2 className="h-4 w-4 sm:mr-1.5" /> <span className="hidden sm:inline">Thu hồi</span>
+                        {revokingPasskeyId !== item.id && <Trash2 className="size-4" aria-hidden />}
+                        <span>Thu hồi</span>
                       </Button>
                     </div>
                   ))}

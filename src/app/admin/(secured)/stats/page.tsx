@@ -1,7 +1,7 @@
 "use client";
 
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { StudentWorkReview } from "@/features/admin/components/StudentWorkReview";
@@ -48,6 +48,8 @@ interface StudentStats {
   }>;
 }
 
+const normalizeIdentity = (value?: string | null) => value?.trim().toLocaleLowerCase("vi") ?? "";
+
 export default function AdminStatsPage() {
   const [students, setStudents] = useState<StudentStats[]>([]);
   const [authStudents, setAuthStudents] = useState<Array<{ id: string; full_name: string; email: string }>>([]);
@@ -55,7 +57,14 @@ export default function AdminStatsPage() {
   const [studentSearch, setStudentSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
-  const visibleStudents = students.filter((student) => student.studentName.toLocaleLowerCase("vi").includes(studentSearch.trim().toLocaleLowerCase("vi")));
+  const search = normalizeIdentity(studentSearch);
+  const namesForEmail = new Set(authStudents
+    .filter((student) => normalizeIdentity(student.email).includes(search))
+    .map((student) => normalizeIdentity(student.full_name)));
+  const visibleStudents = students.filter((student) => {
+    const name = normalizeIdentity(student.studentName);
+    return name.includes(search) || namesForEmail.has(name);
+  });
   const [expandedStudent, setExpandedStudent] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<{
     type: "submission" | "session";
@@ -66,6 +75,7 @@ export default function AdminStatsPage() {
   } | null>(null);
   const [selectedSubmissions, setSelectedSubmissions] = useState<Set<string>>(new Set());
   const [selectedSessions, setSelectedSessions] = useState<Set<string>>(new Set());
+  const selectedCount = selectedSubmissions.size + selectedSessions.size;
   const [deleting, setDeleting] = useState(false);
   const [editingStudent, setEditingStudent] = useState<{
     id: string;
@@ -77,8 +87,10 @@ export default function AdminStatsPage() {
   const [newPassword, setNewPassword] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const { addToast } = useToast();
+  const statsRequestVersion = useRef(0);
 
   const loadStats = useCallback(async (silent = false) => {
+    const version = ++statsRequestVersion.current;
     if (!silent) {
       setLoading(true);
     }
@@ -95,6 +107,7 @@ export default function AdminStatsPage() {
         throw new Error(`Failed to fetch stats: ${res.status}`);
       }
       const data = await res.json();
+      if (version !== statsRequestVersion.current) return;
       if (Array.isArray(data)) {
         setStudents(data);
       } else {
@@ -187,14 +200,7 @@ export default function AdminStatsPage() {
   };
 
   const deleteSelectedItems = async () => {
-    if (selectedSubmissions.size === 0 && selectedSessions.size === 0) {
-      addToast({
-        title: "Chưa chọn dữ liệu",
-        description: "Vui lòng chọn ít nhất một bài làm để xóa",
-        variant: "warning",
-      });
-      return;
-    }
+    if (deleting || !selectedCount) return;
 
     if (!confirm(`Bạn có chắc muốn xóa ${selectedSubmissions.size} bài đã nộp và ${selectedSessions.size} bài đang làm?`)) {
       return;
@@ -202,29 +208,45 @@ export default function AdminStatsPage() {
 
     setDeleting(true);
     try {
-      for (const id of selectedSubmissions) {
-        await fetch(`/api/admin/submissions/${id}`, { method: "DELETE" });
+      const removedSubmissions = new Set<string>();
+      const removedSessions = new Set<string>();
+      for (const [resource, selected, removed] of [
+        ["submissions", selectedSubmissions, removedSubmissions],
+        ["sessions", selectedSessions, removedSessions],
+      ] as const) {
+        for (const id of selected) {
+          try {
+            const response = await fetch(`/api/admin/${resource}/${encodeURIComponent(id)}`, { method: "DELETE" });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            removed.add(id);
+          } catch (error) {
+            console.error(`Error deleting ${resource} item:`, error);
+          }
+        }
       }
-
-      for (const id of selectedSessions) {
-        await fetch(`/api/admin/sessions/${id}`, { method: "DELETE" });
+      const removedCount = removedSubmissions.size + removedSessions.size;
+      const failedCount = selectedCount - removedCount;
+      if (removedCount) {
+        setSelectedSubmissions((current) => new Set([...current].filter((id) => !removedSubmissions.has(id))));
+        setSelectedSessions((current) => new Set([...current].filter((id) => !removedSessions.has(id))));
+        setStudents((current) => current.map((student) => {
+          const submissions = student.submissions.filter((item) => !removedSubmissions.has(item.id));
+          const inProgress = student.inProgress.filter((item) => !removedSessions.has(item.sessionId));
+          return {
+            ...student, submissions, inProgress,
+            totalSubmissions: student.totalSubmissions - (student.submissions.length - submissions.length),
+            inProgressCount: student.inProgressCount - (student.inProgress.length - inProgress.length),
+          };
+        }));
+        // Refresh the totals and supersede any poll started before the deletion.
+        void loadStats(true);
       }
-
-      await loadStats(true);
-
-      setSelectedSubmissions(new Set());
-      setSelectedSessions(new Set());
       addToast({
-        title: "Xóa thành công",
-        description: "Đã xóa các bài làm được chọn",
-        variant: "success",
-      });
-    } catch (error) {
-      console.error("Error deleting items:", error);
-      addToast({
-        title: "Lỗi xóa bài làm",
-        description: "Có lỗi xảy ra trong quá trình xóa bài làm",
-        variant: "error",
+        title: failedCount ? (removedCount ? "Đã xóa một phần" : "Không thể xóa bài làm") : "Xóa thành công",
+        description: failedCount
+          ? `Đã xóa ${removedCount} bài. Còn ${failedCount} bài đang được chọn để thử lại.`
+          : `Đã xóa ${removedCount} bài làm được chọn.`,
+        variant: failedCount ? (removedCount ? "warning" : "error") : "success",
       });
     } finally {
       setDeleting(false);
@@ -402,7 +424,7 @@ export default function AdminStatsPage() {
     <div className={adminPageStyle}>
       <AdminPageHeader title="Kết quả học sinh" description="Tra cứu bài đã nộp, điểm số và đáp án theo học sinh." />
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#1d1d1f]">
-        <input type="search" aria-label="Tìm học sinh" placeholder="Tìm theo tên hoặc email từng dùng để nộp bài"
+        <input type="search" aria-label="Tìm học sinh" placeholder="Tìm theo tên hoặc email đăng ký"
           value={studentSearch} onChange={(event) => { setStudentSearch(event.target.value); setCurrentPage(1); }}
           className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-transparent px-3 text-sm dark:border-white/10" />
         <span className="text-sm text-slate-600 dark:text-slate-400">{visibleStudents.length} học sinh</span>
@@ -536,6 +558,21 @@ export default function AdminStatsPage() {
                     {isExpanded && (
                       <div className="border-t border-white/60 dark:border-white/5 bg-gradient-to-br from-slate-50/50 to-blue-50/30 dark:from-[#1d1d1f]/60 dark:to-blue-950/20 backdrop-blur-sm p-5">
                         <div className="space-y-5">
+                          {selectedCount > 0 && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white/80 px-3 py-2 dark:border-white/10 dark:bg-white/5">
+                              <span className="text-xs font-medium text-slate-600 dark:text-slate-300" aria-live="polite">
+                                Đã chọn {selectedCount} bài
+                              </span>
+                              <button
+                                onClick={() => void deleteSelectedItems()}
+                                disabled={deleting}
+                                className="flex min-h-10 items-center gap-1.5 rounded-full bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:bg-rose-950/40 dark:text-rose-300"
+                              >
+                                <Trash2 className="size-4" aria-hidden />
+                                {deleting ? "Đang xóa…" : "Xóa bài đã chọn"}
+                              </button>
+                            </div>
+                          )}
                           {/* In Progress Sessions */}
                           {student.inProgress.length > 0 && (
                             <div>
@@ -546,16 +583,6 @@ export default function AdminStatsPage() {
                                   </div>
                                   Đang làm dở ({student.inProgress.length})
                                 </h4>
-                                {selectedSessions.size > 0 && (
-                                  <button
-                                    onClick={() => deleteSelectedItems()}
-                                    disabled={deleting}
-                                    className="px-3 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 bg-red-50/80 dark:bg-red-950/40 backdrop-blur-sm border border-red-200/50 dark:border-red-900/30 rounded-xl hover:bg-red-100 dark:hover:bg-red-900/50 hover:shadow-md transition-all disabled:opacity-50 flex items-center gap-1.5"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                    Xóa ({selectedSessions.size})
-                                  </button>
-                                )}
                               </div>
                               <div className="space-y-3">
                                 {student.inProgress.map((session) => {
@@ -579,6 +606,7 @@ export default function AdminStatsPage() {
                                       <div className="flex items-start gap-3">
                                         <input
                                           type="checkbox"
+                                          disabled={deleting}
                                           checked={isSelected}
                                           onChange={(e) => {
                                             e.stopPropagation();
@@ -632,16 +660,6 @@ export default function AdminStatsPage() {
                                   </div>
                                   Đã nộp ({student.submissions.length})
                                 </h4>
-                                {selectedSubmissions.size > 0 && (
-                                  <button
-                                    onClick={() => deleteSelectedItems()}
-                                    disabled={deleting}
-                                    className="px-3 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 bg-red-50/80 dark:bg-red-950/40 backdrop-blur-sm border border-red-200/50 dark:border-red-900/30 rounded-xl hover:bg-red-100 dark:hover:bg-red-900/50 hover:shadow-md transition-all disabled:opacity-50 flex items-center gap-1.5"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                    Xóa ({selectedSubmissions.size})
-                                  </button>
-                                )}
                               </div>
                               <div className="space-y-3">
                                 {student.submissions.map((sub) => {
@@ -672,6 +690,7 @@ export default function AdminStatsPage() {
                                       <div className="flex items-start gap-3">
                                         <input
                                           type="checkbox"
+                                          disabled={deleting}
                                           checked={isSelected}
                                           onChange={(e) => {
                                             e.stopPropagation();

@@ -19,17 +19,18 @@ export async function DELETE(
     // Lấy thông tin session để biết submission_id
     const { data: session, error: fetchError } = await supabase
       .from("student_sessions")
-      .select("submission_id")
+      .select("submission_id, status")
       .eq("id", id)
-      .single();
+      .maybeSingle();
 
-    if (fetchError || !session) {
+    if (fetchError) {
       console.error("Session fetch error:", fetchError);
       return NextResponse.json({ error: "Failed to fetch session" }, { status: 500 });
     }
+    if (!session) return NextResponse.json({ error: "Phiên làm bài không còn tồn tại." }, { status: 404 });
 
     // Nếu không phải Admin và session đã nộp bài rồi -> không cho phép xóa
-    if (!isAuth && session.submission_id) {
+    if (!isAuth && (session.submission_id || session.status === "submitted")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -42,20 +43,23 @@ export async function DELETE(
       
       if (submissionError) {
         console.error("Submission deletion error:", submissionError);
-        // Tiếp tục xóa session dù không xóa được submission
+        return NextResponse.json({ error: "Không thể xóa bài đã nộp." }, { status: 500 });
       }
     }
 
     // Xóa session
-    const { error } = await supabase
+    let deletion = supabase
       .from("student_sessions")
       .delete()
       .eq("id", id);
+    if (!isAuth) deletion = deletion.is("submission_id", null).neq("status", "submitted");
+    const { data: removed, error } = await deletion.select("id").maybeSingle();
 
     if (error) {
       console.error("Session deletion error:", error);
       return NextResponse.json({ error: "Failed to delete session" }, { status: 500 });
     }
+    if (!removed) return NextResponse.json({ error: "Phiên làm bài đã thay đổi." }, { status: 409 });
 
     return NextResponse.json({ success: true });
   } catch (err) {

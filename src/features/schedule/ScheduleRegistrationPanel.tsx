@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type Dispatch, type SetStateAction } from "react";
+import { useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Check, Lock, Minus, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -14,6 +14,24 @@ type ScheduleData = {
   maxShifts: number; shifts: Shift[]; availableSchedules: Schedule[]; myRegistrations: string[]; lockedSchedules: string[];
 };
 export type ScheduleDraft = { selected: string[]; expected: string[] };
+
+function sameSlots(first: string[], second: string[]) {
+  return first.length === second.length && first.every((id) => second.includes(id));
+}
+
+function rebaseDraft(draft: ScheduleDraft, latest: ScheduleData) {
+  const available = new Set(latest.availableSchedules.map(({ id }) => id));
+  const taken = new Set(latest.lockedSchedules);
+  const removed = new Set(draft.expected.filter((id) => !draft.selected.includes(id)));
+  const selected = new Set(latest.myRegistrations.filter((id) => !removed.has(id)));
+  let blocked = 0;
+  for (const id of draft.selected) {
+    if (draft.expected.includes(id) || selected.has(id)) continue;
+    if (available.has(id) && !taken.has(id)) selected.add(id);
+    else blocked++;
+  }
+  return { selected: [...selected], blocked };
+}
 
 const days = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
 
@@ -37,6 +55,8 @@ export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDra
   const draft = onDraftChange ? sharedDraft : localDraft;
   const setDraft = onDraftChange ?? setLocalDraft;
   const [saving, setSaving] = useState(false);
+  const updating = useRef(false);
+  const [reviewRequired, setReviewRequired] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
 
   const { data, error, isFetching: loading, refetch } = useQuery<ScheduleData>({
@@ -62,16 +82,24 @@ export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDra
   const slots = new Map(data?.availableSchedules.map((slot) => [slot.day_of_week + "-" + slot.shift_id, slot]));
   const dirty = selected.length !== saved.size || selected.some((id) => !saved.has(id));
   const max = data?.maxShifts ?? 0;
+  const needsReview = reviewRequired || Boolean(draft && data && !sameSlots(draft.expected, data.myRegistrations));
 
   async function reload() {
-    if (dirty && !window.confirm("Bỏ những ca chưa lưu để tải lại lịch?")) return;
     setNotice(null);
     const result = await refetch({ cancelRefetch: false });
-    if (result.isSuccess) setDraft((current) => current === draft ? null : current);
+    if (!result.isSuccess) return;
+    setReviewRequired(false);
+    if (!draft) return;
+    const next = rebaseDraft(draft, result.data);
+    const matches = sameSlots(next.selected, result.data.myRegistrations);
+    setDraft((current) => current === draft ? (matches ? null : { selected: next.selected, expected: result.data.myRegistrations }) : current);
+    setNotice(next.blocked
+      ? { text: `${next.blocked} ca bạn chọn đã có người đặt hoặc đã đóng. Những lựa chọn còn lại được giữ để bạn kiểm tra.`, error: true }
+      : { text: matches ? "Lịch đã được cập nhật." : "Đã cập nhật lịch và giữ lựa chọn của bạn. Kiểm tra lịch trước khi xác nhận." });
   }
 
   function toggle(id: string) {
-    if (!data || taken.has(id) || saving || loading) return;
+    if (!data || taken.has(id) || saving || loading || needsReview) return;
     setNotice(null);
     if (!chosen.has(id) && selected.length >= max) {
       setNotice({ text: `Bạn chỉ có thể chọn tối đa ${max} ca mỗi tuần.`, error: true });
@@ -84,8 +112,9 @@ export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDra
   }
 
   async function save() {
-    if (!data || !dirty || loading || saving || selected.length > max) return;
+    if (!data || !dirty || loading || updating.current || needsReview || selected.length > max) return;
     if (!selected.length && !window.confirm("Bỏ toàn bộ các ca đã đăng ký?")) return;
+    updating.current = true;
     setSaving(true);
     setNotice(null);
     try {
@@ -96,7 +125,8 @@ export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDra
       });
       const result = await response.json();
       if (!response.ok) {
-        setNotice({ text: result.error || "Không thể lưu lịch.", error: true });
+        if (response.status === 409) setReviewRequired(true);
+        else setNotice({ text: result.error || "Không thể lưu lịch.", error: true });
         return;
       }
       await queryClient.cancelQueries({ queryKey, exact: true });
@@ -105,8 +135,10 @@ export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDra
       setNotice({ text: result.warning || "Đã lưu lịch học hằng tuần." });
     } catch (error) {
       console.error("Failed to save student schedule", error);
-      setNotice({ text: "Mất kết nối khi lưu. Hãy tải lại để kiểm tra lịch đã đăng ký.", error: true });
+      setReviewRequired(true);
+      setNotice({ text: "Kết nối bị gián đoạn khi lưu.", error: true });
     } finally {
+      updating.current = false;
       setSaving(false);
     }
   }
@@ -129,6 +161,15 @@ export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDra
 
       {data && (
         <>
+          {needsReview && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-400/25 dark:bg-amber-400/10">
+              <div role="status" className="min-w-0 text-sm text-amber-950 dark:text-amber-100">
+                <p className="font-semibold">Cần kiểm tra lại lịch</p>
+                <p className="mt-1">Cập nhật lịch để kiểm tra ca còn trống. Các lựa chọn còn hợp lệ sẽ được giữ.</p>
+              </div>
+              <Button type="button" variant="outline" loading={loading} onClick={() => void reload()}>Cập nhật lịch</Button>
+            </div>
+          )}
           <ul aria-label="Chú thích lịch học" className="flex flex-wrap gap-x-4 gap-y-2 px-1 text-xs text-slate-600 dark:text-slate-300 sm:gap-x-6 sm:text-sm">
             {legend.map(({ label, icon: Icon, style }) => (
               <li key={label} className="flex items-center gap-1.5">
@@ -169,7 +210,7 @@ export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDra
                             <td key={shift.id} className="border-b border-slate-100 p-2 text-center dark:border-white/10 sm:p-3">
                               {slot && !booked ? (
                                 <button type="button" aria-pressed={checked} aria-label={`${day}, ${shift.name}, ${label}`} title={label}
-                                  disabled={saving || loading} onClick={() => toggle(slot.id)}
+                                  disabled={saving || loading || needsReview} onClick={() => toggle(slot.id)}
                                   className={cn("mx-auto flex size-11 items-center justify-center rounded-full border transition-transform enabled:hover:scale-105 enabled:active:scale-95 disabled:opacity-60", appearance.style,
                                     changed && "ring-2 ring-amber-400 ring-offset-2 dark:ring-offset-[#1d1d1f]")}>
                                   <Icon className="size-[18px]" aria-hidden />
@@ -193,12 +234,12 @@ export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDra
               {!notice && error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">Chưa cập nhật được. Lịch gần nhất vẫn đang hiển thị.</p>}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span aria-live="polite" className="text-sm text-slate-600 dark:text-slate-300">
-                  {loading ? "Đang tải lịch học…" : dirty ? "Vòng vàng đánh dấu thay đổi chưa lưu." : `Đã đăng ký ${saved.size} ca mỗi tuần.`}
+                  {loading ? "Đang tải lịch học…" : selected.length > max ? `Bỏ chọn ${selected.length - max} ca để về giới hạn ${max} ca.` : dirty ? "Lịch có thay đổi chưa lưu." : `Đã đăng ký ${saved.size} ca mỗi tuần.`}
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="ghost" disabled={loading || saving} onClick={reload}>Tải lại</Button>
+                  {!needsReview && <Button variant="ghost" disabled={loading || saving} onClick={reload}>Tải lại</Button>}
                   {dirty && <Button variant="outline" disabled={saving || loading} onClick={() => { setDraft(null); setNotice(null); }}>Bỏ thay đổi</Button>}
-                  <Button variant="brand" loading={saving} disabled={loading || !dirty || selected.length > max} onClick={save}>Xác nhận đăng ký</Button>
+                  <Button variant="brand" loading={saving} disabled={loading || needsReview || !dirty || selected.length > max} onClick={save}>Xác nhận đăng ký</Button>
                 </div>
               </div>
             </div>
