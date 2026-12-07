@@ -74,7 +74,6 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
           durationMinutes: durationMinutes ? parseInt(durationMinutes) : undefined,
           totalScore: parseFloat(totalScore) || 10,
           hideScore: false,
-          isHidden: true,
           type: "QUIZ",
           quizConfig: {
             shuffleQuestions,
@@ -328,7 +327,7 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
             </div>
           </div>
 
-          <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">Bài được lưu ở trạng thái ẩn. Bạn sẽ chọn học sinh ở bước Giao bài.</p>
+          <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">Quiz hiển thị sau khi lưu. Chọn học sinh nhận bài ở bước Giao bài.</p>
         </form>
 
         {/* Footer */}

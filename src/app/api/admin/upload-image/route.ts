@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { randomUUID } from "crypto";
+import { checkAdminAuth } from "@/lib/adminAuth";
 
 
 // Use Node.js runtime to access Buffer/crypto
@@ -8,10 +9,14 @@ export const runtime = "nodejs";
 
 export async function POST(req: Request) {
   try {
+    if (!(await checkAdminAuth())) return NextResponse.json({ error: "Chưa đăng nhập admin." }, { status: 401 });
     const formData = await req.formData();
-    const file = formData.get("file") as File | null;
-    if (!file) {
+    const file = formData.get("file");
+    if (!(file instanceof File)) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
+    }
+    if (!file.size || file.size > 10 * 1024 * 1024 || !file.type.startsWith("image/") || file.type === "image/svg+xml") {
+      return NextResponse.json({ error: "Hãy chọn ảnh hợp lệ, tối đa 10 MB." }, { status: 400 });
     }
 
     let uploadedUrl: string | null = null;

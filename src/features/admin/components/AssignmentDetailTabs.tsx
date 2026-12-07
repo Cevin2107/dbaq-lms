@@ -10,6 +10,7 @@ import { AssignTab } from "./AssignTab";
 import { MathText } from "@/components/MathText";
 import { LocalTabLink } from "@/components/ui/LocalTabLink";
 import { cn } from "@/lib/utils";
+import type { Assignment } from "@/lib/types";
 import { ArrowRight, ClipboardCheck, FileText, Settings2, Users } from "lucide-react";
 
 const tabs = [
@@ -21,7 +22,7 @@ const tabs = [
 
 interface AssignmentDetailTabsProps {
   assignmentId: string;
-  initialAssignment: any;
+  initialAssignment: Assignment;
   initialQuestions: any[];
 }
 
@@ -30,7 +31,7 @@ export function AssignmentDetailTabs({ assignmentId, initialAssignment, initialQ
   const active = tabs.find((tab) => tab.id === params.get("tab")) ?? tabs[0];
   const [assignmentDraft, setAssignmentDraft] = useState(false);
   const isQuiz = initialAssignment?.type === "QUIZ";
-  const hidden = Boolean(initialAssignment?.is_hidden);
+  const hidden = Boolean(initialAssignment.isHidden);
   const allowLeave = () => !assignmentDraft || window.confirm("Bỏ thay đổi danh sách giao bài chưa lưu?");
 
   return (

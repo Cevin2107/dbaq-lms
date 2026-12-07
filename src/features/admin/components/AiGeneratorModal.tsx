@@ -1,923 +1,493 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ClipboardCopy, FileUp, Sparkles, X, Zap } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
-import { Check, Loader2, Sparkles, X, Save, Edit3, Download } from "lucide-react";
-import Toast from "@/components/Toast";
-import { MathText } from "@/components/MathText";
+import { QuestionImportCard } from "../question-import/QuestionImportCard";
+import { QUESTION_IMPORT_PROMPT } from "../question-import/prompt";
+import { getQuestionProblems, isQuestionImageUrl, MAX_JSON_SIZE, QUESTION_TYPES, serializeQuestionImport, type ImportType, type ReviewQuestion } from "../question-import/schema";
+import { runQuestionPreview } from "../question-import/runPreview";
+import type { PreviewInput } from "../question-import/preparePreview";
+import type { Question } from "@/lib/types";
 
-export type QuestionType = "mcq" | "true_false" | "short_answer" | "essay";
+export { parseMcqAnswers } from "../question-import/parseMcqAnswers";
 
-export interface GeneratedSubQuestion {
-  id: string;
-  content: string;
-  answerKey: "true" | "false";
-  order: number;
-}
+const PAGE_SIZE = 10;
+const ISSUE_PAGE_SIZE = 5;
+type Tab = "issues" | "all";
+type SaveAttempt = { body: string; count: number };
+const pendingWarning = [{ message: "Xác nhận đã kiểm tra câu này", required: false }];
+const noProblems: ReturnType<typeof getQuestionProblems> = [];
 
-export interface GeneratedQuestion {
-  type: QuestionType;
-  question: string;
-  options?: Record<"A" | "B" | "C" | "D", string>;
-  correct_answer?: "A" | "B" | "C" | "D";
-  sub_questions?: GeneratedSubQuestion[];
-  answer_key?: string;
-  ai_solve_status?: "solved" | "unsolved";
-}
-
-/**
- * Parse MCQ options (A, B, C, D) from raw text.
- */
-export function parseMcqAnswers(rawText: string): Array<"A" | "B" | "C" | "D"> {
-  const lines = rawText.split("\n");
-  const results: Array<"A" | "B" | "C" | "D"> = [];
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || /^[\s|:-]+$/.test(trimmed)) continue;
-
-    const cleanLine = trimmed.replace(/^\|/, "").replace(/\|$/, "");
-    const parts = cleanLine.split("|").map((p) => p.trim()).filter(Boolean);
-
-    // Skip table header row
-    if (
-      parts.length >= 2 &&
-      /^(câu|stt|stt câu|index)$/i.test(parts[0]) &&
-      /^(đáp án|hướng dẫn|answer)$/i.test(parts[1])
-    ) {
-      continue;
-    }
-
-    // 1. Table format e.g. "| 1 | A |" or "| 11 | B |"
-    if (parts.length >= 2) {
-      const col2 = parts[1].toUpperCase();
-      const match = col2.match(/\b([A-D])\b/);
-      if (match) {
-        results.push(match[1] as "A" | "B" | "C" | "D");
-        continue;
-      }
-    }
-
-    // 2. List format e.g. "Câu 1: A", "1. A", "11 - B", "1) C"
-    const listMatch = trimmed.match(/(?:câu\s*\d+|\d+)[\s.:)\-\|]+([a-d])\b/i);
-    if (listMatch) {
-      results.push(listMatch[1].toUpperCase() as "A" | "B" | "C" | "D");
-      continue;
-    }
-
-    // 3. Inline format e.g. "1A 2B 3C" or "1.A 2.B"
-    const matches = Array.from(trimmed.matchAll(/(?:\b\d+[\s.:)\-]*|\b)([a-d])\b/gi));
-    if (matches.length > 0) {
-      for (const m of matches) {
-        if (m[1]) results.push(m[1].toUpperCase() as "A" | "B" | "C" | "D");
-      }
-    }
-  }
-
-  return results;
-}
-
-export interface ParsedTrueFalseItem {
-  qNum?: number;
-  subLetter?: string;
-  value: "true" | "false";
-}
-
-/**
- * Parse True/False values ("true" | "false") from raw text.
- * Supports:
- * - "| 10a | Đúng |", "| 10b | Sai |", "| 10c | Đúng |", "| 10d | Sai |"
- * - "10a: Đúng", "10b. Sai", "10c - Đúng", "10d) Sai"
- * - "| 1 | Đúng |", "1: Đ S Đ S", "1. a) Đúng b) Sai"
- */
-export function parseTrueFalseAnswers(rawText: string): ParsedTrueFalseItem[] {
-  const lines = rawText.split("\n");
-  const results: ParsedTrueFalseItem[] = [];
-
-  const parseToken = (tok: string): "true" | "false" | null => {
-    const t = tok.trim().toLowerCase();
-    if (/^(đúng|đ|true|t|1|v|✓)$/i.test(t)) return "true";
-    if (/^(sai|s|false|f|0|x|✗)$/i.test(t)) return "false";
-    return null;
-  };
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || /^[\s|:-]+$/.test(trimmed)) continue;
-
-    const cleanLine = trimmed.replace(/^\|/, "").replace(/\|$/, "");
-    const parts = cleanLine.split("|").map((p) => p.trim()).filter(Boolean);
-
-    // Skip table header rows
-    if (
-      parts.length >= 2 &&
-      /^(câu|stt|mệnh đề)$/i.test(parts[0]) &&
-      /^(đáp án|đúng\/sai|kết quả)$/i.test(parts[1])
-    ) {
-      continue;
-    }
-
-    // 1. Table format e.g. "| 10a | Đúng |" or "| 10.a | Đúng |"
-    if (parts.length >= 2) {
-      const col1 = parts[0].trim();
-      const col2 = parts[1].trim();
-
-      const qSubMatch = col1.match(/(?:câu\s*)?(\d+)[.:\s)]*([a-d])\b/i);
-      const tokenVal = parseToken(col2);
-
-      if (qSubMatch && tokenVal) {
-        results.push({
-          qNum: parseInt(qSubMatch[1], 10),
-          subLetter: qSubMatch[2].toLowerCase(),
-          value: tokenVal,
-        });
-        continue;
-      }
-
-      // Check if col1 has row number and subsequent cols are answers e.g. "| 1 | Đúng | Sai | Đúng | Sai |"
-      if (tokenVal) {
-        const qNumMatch = col1.match(/(?:câu\s*)?(\d+)\b/i);
-        const rowAnswers: Array<"true" | "false"> = [];
-        for (let i = 1; i < parts.length; i++) {
-          const parsed = parseToken(parts[i]);
-          if (parsed) rowAnswers.push(parsed);
-        }
-        if (rowAnswers.length > 0) {
-          for (let i = 0; i < rowAnswers.length; i++) {
-            results.push({
-              qNum: qNumMatch ? parseInt(qNumMatch[1], 10) : undefined,
-              subLetter: String.fromCharCode(97 + i),
-              value: rowAnswers[i],
-            });
-          }
-          continue;
-        }
-      }
-    }
-
-    // 2. Line format e.g. "Câu 10a: Đúng", "10a. Sai", "10a - Đúng", "10.a) Đúng"
-    const lineQSubMatch = trimmed.match(/(?:câu\s*)?(\d+)[.:\s)]*([a-d])[\s.:)\-\|]+(.+)/i);
-    if (lineQSubMatch) {
-      const qNum = parseInt(lineQSubMatch[1], 10);
-      const subLetter = lineQSubMatch[2].toLowerCase();
-      const tokenVal = parseToken(lineQSubMatch[3]);
-      if (tokenVal) {
-        results.push({ qNum, subLetter, value: tokenVal });
-        continue;
-      }
-    }
-
-    // 3. Fallback token extraction e.g. "1: Đ S Đ S", "1. a) Đúng b) Sai", "1 - Đúng"
-    const contentPart = trimmed.replace(/^(?:câu\s*\d+|\d+[\s.:)\-|]*)+/i, "");
-    const tokens = contentPart.split(/[\s,;\/]+/).map((t) => t.replace(/^([a-d][.:)\-]*)/i, "").trim());
-
-    for (const tok of tokens) {
-      const parsed = parseToken(tok);
-      if (parsed) results.push({ value: parsed });
-    }
-  }
-
-  return results;
-}
-
-/**
- * Parse text or number answers line by line for Short Answer & Essay questions.
- */
-export function parseTextAnswers(rawText: string): string[] {
-  const lines = rawText.split("\n");
-  const results: string[] = [];
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || /^[\s|:-]+$/.test(trimmed)) continue;
-
-    const cleanLine = trimmed.replace(/^\|/, "").replace(/\|$/, "");
-    const parts = cleanLine.split("|").map((p) => p.trim()).filter(Boolean);
-
-    // Skip table headers
-    if (
-      parts.length >= 2 &&
-      /^(câu|stt|stt câu|index)$/i.test(parts[0]) &&
-      /^(đáp án|hướng dẫn|lời giải|answer)$/i.test(parts[1])
-    ) {
-      continue;
-    }
-
-    let textVal = "";
-    if (parts.length >= 2) {
-      textVal = parts.slice(1).join(" | ");
-    } else {
-      textVal = trimmed.replace(/^(?:câu\s*\d+|\d+)[\s.:)\-\|]+/i, "").trim();
-    }
-
-    if (textVal) {
-      results.push(textVal);
-    }
-  }
-
-  return results;
-}
-
-interface AiGeneratorModalProps {
+export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSuccess }: {
   assignmentId: string;
   isOpen: boolean;
+  isQuiz: boolean;
   onClose: () => void;
-  onSuccess: () => void;
-}
-
-const QUESTION_TYPE_OPTIONS: Array<{
-  id: QuestionType;
-  label: string;
-  icon: string;
-  placeholder: string;
-  description: string;
-}> = [
-  {
-    id: "mcq",
-    label: "Trắc nghiệm",
-    icon: "📝",
-    placeholder: "Dán đề bài trắc nghiệm (ví dụ: Câu 1. ... A. ... B. ... C. ... D. ...)",
-    description: "4 phương án A, B, C, D (1 đáp án đúng)",
-  },
-  {
-    id: "true_false",
-    label: "Đúng / Sai",
-    icon: "🔘",
-    placeholder:
-      "Dán đề bài Đúng/Sai (ví dụ: Câu 1. ... Các mệnh đề sau đúng hay sai?\na) ...\nb) ...\nc) ...\nd) ...)",
-    description: "Nhiều mệnh đề a, b, c, d (chọn Đúng/Sai từng ý)",
-  },
-  {
-    id: "short_answer",
-    label: "Trả lời ngắn",
-    icon: "✏️",
-    placeholder: "Dán đề bài trả lời ngắn (ví dụ: Câu 1. Tìm số nghiệm của phương trình...)",
-    description: "Điền số hoặc đáp án ngắn gọn",
-  },
-  {
-    id: "essay",
-    label: "Tự luận",
-    icon: "📄",
-    placeholder: "Dán đề bài tự luận...",
-    description: "Bài giải tự luận dài",
-  },
-];
-
-export function AiGeneratorModal({ assignmentId, isOpen, onClose, onSuccess }: AiGeneratorModalProps) {
+  onSuccess: (message: string, snapshot?: Question[]) => void;
+}) {
   const [mounted, setMounted] = useState(false);
-  const [questionType, setQuestionType] = useState<QuestionType>("mcq");
-  const [textInput, setTextInput] = useState("");
-  const [status, setStatus] = useState<"idle" | "running" | "done" | "error">("idle");
-  const [message, setMessage] = useState("");
-  const [progress, setProgress] = useState(0);
-  const [aiQuestions, setAiQuestions] = useState<GeneratedQuestion[]>([]);
-  const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
+  const [raw, setRaw] = useState("");
+  const [format, setFormat] = useState<PreviewInput["format"]>("json");
+  const [answerKey, setAnswerKey] = useState("");
+  const [limit, setLimit] = useState("");
+  const [readingFile, setReadingFile] = useState(false);
+  const [parsing, setParsing] = useState(false);
+  const [questions, setQuestions] = useState<ReviewQuestion[] | null>(null);
+  const [pendingReview, setPendingReview] = useState<Set<string>>(new Set());
+  const [tab, setTab] = useState<Tab>("issues");
+  const [filter, setFilter] = useState<ImportType | "">("");
+  const [page, setPage] = useState(0);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [activePasteQuestionId, setActivePasteQuestionId] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [reviewingInput, setReviewingInput] = useState(false);
+  const [uncertain, setUncertain] = useState<SaveAttempt | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const rawVersion = useRef(0);
+  const inputByFormat = useRef({ json: "", text: "" });
+  const edited = useRef(false);
+  const draftInput = useRef<PreviewInput | null>(null);
+  const previewRequest = useRef<AbortController | null>(null);
+  const inFlight = useRef(false);
+  const validation = useMemo(() => new WeakMap<ReviewQuestion, { quiz: boolean; warnings: ReturnType<typeof getQuestionProblems> }>(), []);
 
-  // Import Answer Key modal state
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [importText, setImportText] = useState("");
-
+  useEffect(() => setMounted(true), []);
+  useEffect(() => () => previewRequest.current?.abort(), []);
   useEffect(() => {
-    setMounted(true);
+    if (!isOpen || !mounted) return;
+    const node = dialog.current;
+    node?.showModal();
+    return () => node?.close();
+  }, [isOpen, mounted]);
+
+  const deferredQuestions = useDeferredValue(questions);
+  const checkingEdits = deferredQuestions !== questions;
+  const validatingInput = parsing || readingFile;
+  const reviewing = questions !== null && reviewingInput;
+  useEffect(() => {
+    if (reviewing) title.current?.focus();
+  }, [reviewing]);
+
+  const checks = useMemo(() => new Map((deferredQuestions || []).map((question) => {
+    const cached = validation.get(question);
+    const warnings = cached?.quiz === isQuiz ? cached.warnings : getQuestionProblems(question, isQuiz);
+    validation.set(question, { quiz: isQuiz, warnings });
+    return [question.key, { question, problems: !warnings.length && pendingReview.has(question.key) ? pendingWarning : warnings }];
+  })), [deferredQuestions, isQuiz, pendingReview, validation]);
+  const total = questions?.length ?? 0;
+  const needsReview = questions?.filter((question) => checks.get(question.key)?.problems.length) ?? [];
+  const typeCounts = new Map<ImportType, number>();
+  const reviewPositions = new Map<string, number>();
+  let priorIssues = 0;
+  for (const question of questions ?? []) {
+    if (question.type) typeCounts.set(question.type, (typeCounts.get(question.type) ?? 0) + 1);
+    reviewPositions.set(question.key, priorIssues);
+    if (checks.get(question.key)?.problems.length) priorIssues++;
+  }
+  const missingImages = questions?.filter((question) => question.requiresImage && !isQuestionImageUrl(question.imageUrl)).length ?? 0;
+  const activeFilter = filter && typeCounts.has(filter) ? filter : "";
+  const filt = tab === "issues" ? needsReview : (questions || []).filter((question) => !activeFilter || question.type === activeFilter);
+  const pageSize = tab === "issues" ? ISSUE_PAGE_SIZE : PAGE_SIZE;
+  const pages = Math.max(1, Math.ceil(filt.length / pageSize));
+  const activePage = Math.min(page, pages - 1);
+  const ready = total - needsReview.length;
+  const dirty = !!raw.trim() || !!questions || !!inputByFormat.current.json.trim() || !!inputByFormat.current.text.trim();
+  const changesLocked = saving || uncertain !== null;
+
+  const jump = useCallback((next: Tab, kind?: ImportType | "") => {
+    setTab(next);
+    if (kind !== undefined) setFilter(kind);
+    setPage(0);
+    setExpanded(null);
+    setActivePasteQuestionId(null);
+    list.current?.scrollTo({ top: 0 });
   }, []);
 
-  useEffect(() => {
-    if (!status || status !== "running") {
-      if (status === "idle") setProgress(0);
+  function reset() {
+    rawVersion.current++;
+    inputByFormat.current = { json: "", text: "" };
+    draftInput.current = null;
+    previewRequest.current?.abort();
+    previewRequest.current = null;
+    setParsing(false);
+    setReadingFile(false);
+    edited.current = false;
+    setRaw("");
+    setFormat("json");
+    setAnswerKey("");
+    setLimit("");
+    setQuestions(null);
+    setReviewingInput(false);
+    setPendingReview(new Set());
+    setUploading(new Set());
+    setUncertain(null);
+    setNotice("");
+    setError("");
+    jump("issues", "");
+  }
+
+  function close() {
+    if (inFlight.current || uploading.size) return;
+    if (dirty && !window.confirm("Đóng cửa sổ và bỏ bộ đề chưa lưu?")) return;
+    reset();
+    onClose();
+  }
+
+  async function loadFile(file: File) {
+    if (!/\.json$/i.test(file.name) || file.size > MAX_JSON_SIZE) {
+      setError("Hãy chọn tệp .json có kích thước tối đa 1 MB.");
       return;
     }
-
-    setProgress((prev) => (prev < 8 ? 8 : prev));
-
-    const timer = window.setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 92) return prev;
-        if (prev < 45) return prev + 6;
-        if (prev < 75) return prev + 4;
-        return prev + 2;
-      });
-    }, 500);
-
-    return () => window.clearInterval(timer);
-  }, [status]);
-
-  async function handleGenerate() {
-    if (!textInput.trim()) {
-      setToast({ message: "Vui lòng dán văn bản hoặc nhập yêu cầu để AI tạo câu hỏi.", type: "error" });
-      return;
-    }
-
-    setStatus("running");
-    setProgress(8);
-    setMessage(`AI đang tạo câu hỏi ${QUESTION_TYPE_OPTIONS.find((t) => t.id === questionType)?.label}...`);
-    setAiQuestions([]);
-    setSelectedIndices(new Set());
-
+    const version = ++rawVersion.current;
+    setReadingFile(true);
+    setError("");
     try {
-      const res = await fetch("/api/admin/ai/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          manualText: textInput.trim(),
-          questionType,
-        }),
-      });
-
-      if (!res.ok) {
-        if (res.status === 504) {
-          throw new Error("AI xử lý quá lâu và bị timeout. Vui lòng tách ngắn bớt nội dung rồi thử lại.");
-        }
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Lỗi tạo câu hỏi");
-      }
-
-      const data = await res.json();
-      const generatedList: GeneratedQuestion[] = (data.questions || []).map((q: any) => ({
-        ...q,
-        type: q.type || questionType,
-      }));
-
-      setProgress(100);
-      setAiQuestions(generatedList);
-      setSelectedIndices(new Set(generatedList.map((_, i) => i)));
-      setStatus("done");
-      setMessage(`Đã tạo ${generatedList.length} câu hỏi`);
-    } catch (err: any) {
-      console.warn("AI generate handled error:", err);
-      setProgress(100);
-      setStatus("error");
-      setMessage(err.message || "Không thể sinh câu hỏi. Vui lòng thử lại.");
+      const content = await file.text();
+      if (version !== rawVersion.current) return;
+      inputByFormat.current[format] = raw;
+      setRaw(content);
+      setFormat("json");
+      setNotice(`Đã đọc ${file.name}.`);
+    } catch (cause) {
+      if (version !== rawVersion.current) return;
+      console.error("Unable to read question import file:", cause);
+      setError("Không đọc được tệp JSON. Bạn có thể dán trực tiếp nội dung.");
+    } finally {
+      if (version === rawVersion.current) setReadingFile(false);
     }
   }
 
-  const toggleSelect = (index: number) => {
-    setSelectedIndices((prev) => {
-      const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
-      return next;
-    });
-  };
+  function switchFormat(next: PreviewInput["format"]) {
+    if (format === next) return;
+    inputByFormat.current[format] = raw;
+    setRaw(inputByFormat.current[next]);
+    setFormat(next);
+    setError("");
+    setNotice("");
+  }
 
-  const updateMcqAnswer = (questionIndex: number, answer: "A" | "B" | "C" | "D") => {
-    setAiQuestions((prev) =>
-      prev.map((q, index) => (index === questionIndex ? { ...q, correct_answer: answer } : q))
-    );
-  };
-
-  const updateTrueFalseAnswer = (questionIndex: number, subIndex: number, answerKey: "true" | "false") => {
-    setAiQuestions((prev) =>
-      prev.map((q, index) => {
-        if (index !== questionIndex || !q.sub_questions) return q;
-        const nextSubs = [...q.sub_questions];
-        nextSubs[subIndex] = { ...nextSubs[subIndex], answerKey };
-        return { ...q, sub_questions: nextSubs };
-      })
-    );
-  };
-
-  const updateAnswerKeyText = (questionIndex: number, text: string) => {
-    setAiQuestions((prev) =>
-      prev.map((q, index) => (index === questionIndex ? { ...q, answer_key: text } : q))
-    );
-  };
-
-  const handleApplyImportAnswers = () => {
-    if (!importText.trim()) {
-      setToast({ message: "Vui lòng dán danh sách đáp án để import.", type: "error" });
+  async function parse() {
+    if (validatingInput || previewRequest.current) return;
+    setError("");
+    setNotice("");
+    const input: PreviewInput = { raw, quiz: isQuiz, format, answerKey, limit };
+    const last = draftInput.current;
+    if (questions && last && raw === last.raw && format === last.format && answerKey === last.answerKey && limit === last.limit) {
+      setReviewingInput(true);
+      jump(needsReview.length ? "issues" : "all", "");
       return;
     }
-
-    let expectedCount = 0;
-
-    if (questionType === "mcq") {
-      const parsed = parseMcqAnswers(importText);
-      expectedCount = aiQuestions.length;
-
-      if (parsed.length === 0) {
-        setToast({ message: "Không tìm thấy đáp án hợp lệ trong đoạn văn bản đã nhập.", type: "error" });
-        return;
-      }
-
-      if (parsed.length !== expectedCount) {
-        setToast({
-          message: `⚠️ Số lượng đáp án nhập vào (${parsed.length}) khác với số lượng câu hỏi (${expectedCount}). Đã gán ${Math.min(parsed.length, expectedCount)} đáp án theo thứ tự.`,
-          type: "error",
-        });
-      } else {
-        setToast({
-          message: `✅ Đã cập nhật thành công ${parsed.length} đáp án!`,
-          type: "success",
-        });
-      }
-
-      setAiQuestions((prev) =>
-        prev.map((q, idx) => {
-          if (idx < parsed.length && q.type === "mcq") {
-            return { ...q, correct_answer: parsed[idx] as "A" | "B" | "C" | "D" };
-          }
-          return q;
-        })
-      );
-    } else if (questionType === "true_false") {
-      const tfItems = parseTrueFalseAnswers(importText);
-      expectedCount = aiQuestions.reduce((sum, q) => sum + (q.sub_questions?.length || 0), 0);
-
-      if (tfItems.length === 0) {
-        setToast({ message: "Không tìm thấy đáp án hợp lệ trong đoạn văn bản đã nhập.", type: "error" });
-        return;
-      }
-
-      if (tfItems.length !== expectedCount) {
-        setToast({
-          message: `⚠️ Số lượng đáp án nhập vào (${tfItems.length}) khác với số lượng mệnh đề (${expectedCount}). Đã gán các đáp án theo thứ tự.`,
-          type: "error",
-        });
-      } else {
-        setToast({
-          message: `✅ Đã cập nhật thành công ${tfItems.length} đáp án!`,
-          type: "success",
-        });
-      }
-
-      const hasSubLetters = tfItems.some((item) => item.subLetter && item.qNum !== undefined);
-
-      if (hasSubLetters) {
-        // Group items by question number (e.g., 10 -> { a: "true", b: "false", c: "true", d: "false" })
-        const qNumGroups = new Map<number, Map<string, "true" | "false">>();
-        for (const item of tfItems) {
-          if (item.qNum !== undefined && item.subLetter) {
-            if (!qNumGroups.has(item.qNum)) {
-              qNumGroups.set(item.qNum, new Map());
-            }
-            qNumGroups.get(item.qNum)!.set(item.subLetter.toLowerCase(), item.value);
-          }
-        }
-
-        const uniqueQNums = Array.from(qNumGroups.keys()).sort((a, b) => a - b);
-        const letterMap: Record<string, number> = { a: 0, b: 1, c: 2, d: 3, e: 4, f: 5 };
-
-        setAiQuestions((prev) =>
-          prev.map((q, qIndex) => {
-            if (q.type !== "true_false" || !q.sub_questions) return q;
-
-            let targetMap: Map<string, "true" | "false"> | undefined;
-            if (qIndex < uniqueQNums.length) {
-              const qNum = uniqueQNums[qIndex];
-              targetMap = qNumGroups.get(qNum);
-            }
-
-            if (!targetMap) return q;
-
-            const nextSubs = q.sub_questions.map((sub, subIdx) => {
-              let val: "true" | "false" | undefined;
-              for (const [letter, v] of targetMap!.entries()) {
-                if (letterMap[letter] === subIdx) {
-                  val = v;
-                  break;
-                }
-              }
-              if (val !== undefined) {
-                return { ...sub, answerKey: val };
-              }
-              return sub;
-            });
-
-            return { ...q, sub_questions: nextSubs };
-          })
-        );
-      } else {
-        // Sequential fallback
-        let answerPointer = 0;
-        setAiQuestions((prev) =>
-          prev.map((q) => {
-            if (q.type !== "true_false" || !q.sub_questions) return q;
-            const nextSubs = q.sub_questions.map((sub) => {
-              if (answerPointer < tfItems.length) {
-                const ansKey = tfItems[answerPointer++].value;
-                return { ...sub, answerKey: ansKey };
-              }
-              return sub;
-            });
-            return { ...q, sub_questions: nextSubs };
-          })
-        );
-      }
-    } else {
-      const parsed = parseTextAnswers(importText);
-      expectedCount = aiQuestions.length;
-
-      if (parsed.length === 0) {
-        setToast({ message: "Không tìm thấy đáp án hợp lệ trong đoạn văn bản đã nhập.", type: "error" });
-        return;
-      }
-
-      if (parsed.length !== expectedCount) {
-        setToast({
-          message: `⚠️ Số lượng đáp án nhập vào (${parsed.length}) khác với số lượng câu hỏi (${expectedCount}). Đã gán ${Math.min(parsed.length, expectedCount)} đáp án theo thứ tự.`,
-          type: "error",
-        });
-      } else {
-        setToast({
-          message: `✅ Đã cập nhật thành công ${parsed.length} đáp án!`,
-          type: "success",
-        });
-      }
-
-      setAiQuestions((prev) =>
-        prev.map((q, idx) => {
-          if (idx < parsed.length) {
-            return { ...q, answer_key: parsed[idx] };
-          }
-          return q;
-        })
-      );
-    }
-
-    setIsImportModalOpen(false);
-    setImportText("");
-  };
-
-  const handleSaveSelected = async () => {
-    if (selectedIndices.size === 0 || saving) return;
-    setSaving(true);
+    if (questions && edited.current && !window.confirm("Thay dữ liệu sẽ bỏ các chỉnh sửa vừa thực hiện. Tiếp tục?")) return;
+    rawVersion.current++;
+    const request = new AbortController();
+    previewRequest.current = request;
+    setParsing(true);
+    let showingPreview = false;
     try {
-      const selected = aiQuestions.filter((_, i) => selectedIndices.has(i));
-      const res = await fetch(`/api/admin/assignments/${assignmentId}/ai-save`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ aiQuestions: selected }),
+      const preview = await runQuestionPreview(input, request.signal);
+      if (request.signal.aborted) return;
+      const flagged = new Set<string>();
+      preview.questions.forEach((question, index) => {
+        const warnings = preview.problems[index];
+        validation.set(question, { quiz: isQuiz, warnings });
+        if (warnings.length) flagged.add(question.key);
       });
-
-      if (!res.ok) throw new Error("Không thể lưu câu hỏi");
-
-      const data = await res.json().catch(() => ({}));
-      const createdCount = typeof data?.count === "number" ? data.count : selected.length;
-      const skippedDuplicates = typeof data?.skippedDuplicates === "number" ? data.skippedDuplicates : 0;
-
-      setToast({
-        message:
-          skippedDuplicates > 0
-            ? `Đã lưu ${createdCount} câu hỏi, bỏ qua ${skippedDuplicates} câu bị trùng.`
-            : `Đã lưu ${createdCount} câu hỏi thành công!`,
-        type: "success",
+      draftInput.current = input;
+      edited.current = false;
+      showingPreview = true;
+      startTransition(() => {
+        setQuestions(preview.questions);
+        setReviewingInput(true);
+        setPendingReview(flagged);
+        setParsing(false);
+        jump(flagged.size ? "issues" : "all", "");
       });
-      setTimeout(() => {
-        onSuccess();
-        onClose();
-        // Reset state
-        setTextInput("");
-        setAiQuestions([]);
-        setStatus("idle");
-      }, 1000);
-    } catch (err: any) {
-      setToast({ message: err.message, type: "error" });
+    } catch (cause) {
+      if (!request.signal.aborted) setError(cause instanceof Error ? cause.message : "Không đọc được bộ đề.");
     } finally {
+      if (previewRequest.current === request) {
+        previewRequest.current = null;
+        if (!showingPreview) setParsing(false);
+      }
+    }
+  }
+
+  const update = useCallback((key: string, change: Partial<ReviewQuestion>, answerChanged = false) => {
+    edited.current = true;
+    setQuestions((current) => current?.map((question) => question.key === key ? {
+      ...question, ...change, reviewed: false, answerChanged: answerChanged || question.answerChanged,
+    } : question) ?? null);
+    setError("");
+  }, []);
+
+  const onImage = useCallback((key: string, imageUrl: string) => update(key, { imageUrl }), [update]);
+  const setUploadState = useCallback((key: string, busy: boolean) => {
+    setUploading((current) => {
+      const next = new Set(current);
+      if (busy) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+
+  const remove = useCallback((key: string) => {
+    if (!window.confirm("Bỏ câu hỏi này khỏi bộ đề nhập?")) return;
+    edited.current = true;
+    setQuestions((current) => current?.filter((question) => question.key !== key) ?? null);
+    setActivePasteQuestionId(null);
+    setError("");
+  }, []);
+
+  const markReviewed = useCallback((key: string) => {
+    edited.current = true;
+    setQuestions((current) => current?.map((question) => {
+      if (question.key !== key || getQuestionProblems(question, isQuiz).some((item) => item.required)) return question;
+      return { ...question, reviewed: true, answerChanged: false };
+    }) ?? null);
+    setPendingReview((current) => new Set([...current].filter((id) => id !== key)));
+    setActivePasteQuestionId(null);
+    setError("");
+  }, [isQuiz]);
+
+  const requestReview = useCallback((key: string, index: number) => {
+    setPendingReview((current) => new Set([...current, key]));
+    jump("issues");
+    setPage(Math.floor(Math.max(index, 0) / ISSUE_PAGE_SIZE));
+    setError("");
+    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-image-question="${key}"]`)?.focus());
+  }, [jump]);
+
+  const toggleExpanded = useCallback((key: string) => {
+    setExpanded((current) => current === key ? null : key);
+    setActivePasteQuestionId(null);
+  }, []);
+
+  async function save() {
+    if (inFlight.current || !questions?.length || uploading.size || checkingEdits || needsReview.length) return;
+    const attempt = uncertain ?? {
+      body: JSON.stringify({ ...serializeQuestionImport(questions), batchId: crypto.randomUUID() }),
+      count: questions.length,
+    };
+    inFlight.current = true;
+    setSaving(true);
+    setError("");
+    let acknowledged: { count: number; snapshot?: Question[] } | undefined;
+    try {
+      const response = await fetch(`/api/admin/assignments/${encodeURIComponent(assignmentId)}/ai-save`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: attempt.body, signal: AbortSignal.timeout(30_000),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status >= 500) throw new Error(result.error);
+        setUncertain(null);
+        setError(result.error || "Không lưu được bộ đề. Kiểm tra rồi thử lại.");
+        return;
+      }
+      if (result.ok !== true || result.count !== attempt.count) throw new Error("Invalid import receipt");
+      const snapshot = Array.isArray(result.questions) ? result.questions as Question[] : undefined;
+      acknowledged = { count: result.count, snapshot };
+    } catch (cause) {
+      console.error("Question import save failed:", cause);
+      setUncertain(attempt);
+      setError("Chưa xác nhận được kết quả lưu. Bộ đề vẫn được giữ. Bấm Thử lưu lại để kiểm tra và tránh lưu trùng.");
+    } finally {
+      inFlight.current = false;
       setSaving(false);
     }
-  };
+    if (acknowledged) {
+      reset();
+      onClose();
+      onSuccess(`Đã lưu ${acknowledged.count} câu hỏi thành công.`, acknowledged.snapshot);
+    }
+  }
 
-  const activeTypeObj = QUESTION_TYPE_OPTIONS.find((t) => t.id === questionType);
-
-  if (!isOpen || !mounted) return null;
+  if (!mounted || !isOpen) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6 animate-fade-in overflow-hidden">
-      <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-md" onClick={onClose} />
-      <div className="relative z-10 flex w-full max-w-4xl flex-col max-h-[90vh] overflow-hidden rounded-[2.5rem] bg-white/95 dark:bg-[#161618]/95 backdrop-blur-2xl shadow-[0_24px_70px_rgba(0,0,0,0.3)] border border-white/80 dark:border-white/10">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-black/5 dark:border-white/5 px-6 sm:px-8 py-5">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-2xl bg-blue-500/10 dark:bg-blue-500/20 text-[#0066cc] dark:text-blue-400 flex items-center justify-center font-bold">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#1d1d1f] dark:text-white tracking-tight">Auto Tạo & Bóc tách câu hỏi</h2>
-              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">Trí tuệ nhân tạo hỗ trợ bóc tách đề thi tự động từ văn bản thô</p>
-            </div>
+    <dialog ref={dialog} aria-labelledby="question-import-title"
+      className="m-auto max-h-none w-full max-w-none overflow-hidden bg-transparent p-0 text-slate-900 backdrop:bg-slate-950/55 backdrop:backdrop-blur-sm dark:text-slate-100 sm:w-[min(96vw,80rem)]"
+      onCancel={(event) => { event.preventDefault(); close(); }}>
+      <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden border border-white/40 bg-[#f5f5f7] shadow-2xl dark:border-white/10 dark:bg-[#121214] sm:h-[94dvh] sm:rounded-[2rem]">
+        <header className="border-b border-slate-200 bg-white px-3.5 pt-3 dark:border-white/10 dark:bg-[#1d1d1f] sm:px-6 sm:pt-4">
+          <div className="flex items-center justify-between gap-2 pb-2">
+            <h2 id="question-import-title" ref={title} tabIndex={-1} className="flex items-center gap-2 text-base font-bold tracking-tight outline-none sm:text-xl">
+              {isQuiz ? <Zap className="size-5 shrink-0 text-[#0066cc] dark:text-blue-300" aria-hidden />
+                : <Sparkles className="size-5 shrink-0 text-[#0066cc] dark:text-blue-300" aria-hidden />}
+              {reviewing ? "Kiểm tra trước khi thêm" : isQuiz ? "Nhập câu hỏi Quiz" : "Nhập câu hỏi từ JSON"}
+            </h2>
+            <Button type="button" variant="ghost" size="icon" aria-label="Đóng cửa sổ nhập bộ đề" disabled={saving || uploading.size > 0} onClick={close}><X className="size-5" /></Button>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-full p-2 text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 hover:text-slate-700 dark:hover:text-slate-200 transition-colors active:scale-95"
-            aria-label="Đóng cửa sổ"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Content Container */}
-        <div className="flex-1 overflow-y-auto px-6 sm:px-8 py-6">
-          {status === "idle" || status === "error" ? (
-            <div className="space-y-6">
-              {/* Question Type Selector Tabs */}
-              <div className="space-y-2">
-                <label className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
-                  Chọn loại câu hỏi muốn tạo
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-100/80 dark:bg-white/5 p-1.5 rounded-2xl border border-black/5 dark:border-white/5">
-                  {QUESTION_TYPE_OPTIONS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setQuestionType(item.id)}
-                      className={`flex flex-col items-center justify-center p-3 rounded-xl transition-all text-xs font-semibold active:scale-95 duration-200 ${
-                        questionType === item.id
-                          ? "bg-white dark:bg-[#202024] text-[#0066cc] dark:text-blue-400 font-bold shadow-sm border border-blue-500/25"
-                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/40 dark:hover:bg-white/5"
-                      }`}
-                    >
-                      <span className="text-lg mb-1">{item.icon}</span>
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 px-1">
-                  💡 {activeTypeObj?.description}
-                </p>
-              </div>
-
-              {/* Text Input Area */}
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                  Nội dung đề bài / Yêu cầu chi tiết
-                </label>
-                <textarea
-                  value={textInput}
-                  onChange={(e) => setTextInput(e.target.value)}
-                  className="w-full h-48 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 px-4 py-3 text-sm focus:border-[#0066cc] focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-4 focus:ring-blue-100 dark:focus:ring-blue-900/30 transition resize-none placeholder:text-slate-400 dark:text-white"
-                  placeholder={activeTypeObj?.placeholder}
-                />
-              </div>
-
-              {status === "error" && (
-                <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 p-4 text-sm font-medium text-rose-700 dark:text-rose-300 ring-1 ring-rose-200 dark:ring-rose-900">
-                  {message}
-                </div>
-              )}
-
-              <Button onClick={handleGenerate} variant="brand" className="w-full text-base py-6 rounded-2xl shadow-blue-500/20">
-                <Sparkles className="h-5 w-5 mr-2" /> Auto bóc tách câu hỏi {activeTypeObj?.label}
-              </Button>
+          {reviewing && <>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300 sm:text-sm" aria-label="Thống kê bộ đề">
+              <strong>{total} câu</strong>
+              {Object.entries(QUESTION_TYPES).map(([type, label]) => {
+                const count = typeCounts.get(type as ImportType);
+                return count ? <span key={type}>{label} {count}</span> : null;
+              })}
+              <span className={needsReview.length ? "font-semibold text-amber-800 dark:text-amber-300" : "font-semibold text-emerald-800 dark:text-emerald-300"}>
+                {needsReview.length ? `${needsReview.length} cần kiểm tra` : "Sẵn sàng thêm"}
+              </span>
+              <span role="progressbar" aria-label="Số câu đã hợp lệ" aria-valuemin={0} aria-valuenow={ready} aria-valuemax={Math.max(total, 1)}
+                className="h-2 w-20 overflow-hidden rounded-full bg-slate-200 dark:bg-white/15 sm:w-36">
+                <span className="block h-full rounded-full bg-[#0066cc] transition-[width] dark:bg-blue-400" style={{ width: `${total ? 100 * ready / total : 0}%` }} />
+              </span>
             </div>
-          ) : status === "running" ? (
-            <div className="flex flex-col items-center justify-center py-20">
-              <Loader2 className="h-12 w-12 animate-spin text-[#0066cc] mb-4" />
-              <p className="text-lg font-semibold text-slate-900 dark:text-white">Đang tự động bóc tách câu hỏi...</p>
-              <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">{message}</p>
-              <div className="mt-6 w-full max-w-md">
-                <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  <span>Tiến độ</span>
-                  <span>{Math.min(progress, 100)}%</span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-500 transition-all duration-500 ease-out"
-                    style={{ width: `${Math.min(progress, 100)}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {/* Header stats & select toggle & import button */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-[#0066cc] bg-blue-50 dark:bg-blue-950/60 dark:text-blue-400 px-3 py-1 rounded-full">
-                    Đã tạo {aiQuestions.length} câu hỏi [{activeTypeObj?.label}]
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsImportModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-xs font-bold transition border border-indigo-200/60 dark:border-indigo-800/40"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>Import đáp án hàng loạt</span>
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selectedIndices.size === aiQuestions.length) setSelectedIndices(new Set());
-                    else setSelectedIndices(new Set(aiQuestions.map((_, i) => i)));
-                  }}
-                  className="text-xs font-bold text-[#0066cc] hover:underline"
-                >
-                  {selectedIndices.size === aiQuestions.length ? "Bỏ chọn tất cả" : "Chọn tất cả"}
+            <div role="tablist" aria-label="Kiểm tra bộ đề" className="mt-2 grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1 dark:bg-white/5" onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              const target = tab === "issues" ? "all" : "issues";
+              jump(target);
+              document.getElementById(`import-tab-${target}`)?.focus();
+            }}>
+              {([["issues", "Cần kiểm tra", needsReview.length], ["all", "Toàn bộ đề", total]] as const).map(([key, label, count]) => (
+                <button type="button" key={key} id={`import-tab-${key}`} role="tab" aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls="question-import-panel"
+                  onClick={() => jump(key)} className={`min-h-9 rounded-xl px-2 text-xs font-semibold sm:text-sm ${tab === key ? "bg-white text-[#0066cc] shadow-sm dark:bg-[#29292c] dark:text-blue-300" : ""}`}>
+                  {label} <span className="tabular-nums">({count})</span>
                 </button>
-              </div>
-
-              {/* List of Generated Cards */}
-              <div className="space-y-4">
-                {aiQuestions.map((q, i) => (
-                  <div
-                    key={i}
-                    className={`relative rounded-2xl border-2 p-5 transition-all cursor-pointer ${
-                      selectedIndices.has(i)
-                        ? "border-[#0066cc] bg-blue-50/30 dark:bg-blue-950/20 shadow-sm"
-                        : "border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-[#1d1d1f]"
-                    }`}
-                    onClick={() => toggleSelect(i)}
-                  >
-                    {/* Checkbox select badge */}
-                    <div className="absolute right-4 top-4">
-                      <div
-                        className={`flex h-6 w-6 items-center justify-center rounded-full border-2 transition-colors ${
-                          selectedIndices.has(i)
-                            ? "border-[#0066cc] bg-[#0066cc] text-white"
-                            : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800"
-                        }`}
-                      >
-                        {selectedIndices.has(i) && <Check className="h-4 w-4 stroke-[3]" />}
-                      </div>
-                    </div>
-
-                    <h4 className="pr-10 text-[15px] font-bold text-slate-900 dark:text-white mb-3 leading-relaxed">
-                      Câu {i + 1}: <MathText text={q.question} />
-                    </h4>
-
-                    {/* CARD CONTENT BY TYPE */}
-
-                    {/* 1. MCQ TYPE */}
-                    {q.type === "mcq" && q.options && (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm mt-3">
-                        {Object.entries(q.options).map(([key, value]) => (
-                          <button
-                            type="button"
-                            key={key}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              updateMcqAnswer(i, key as "A" | "B" | "C" | "D");
-                            }}
-                            className={`w-full text-left rounded-xl px-3.5 py-2.5 transition flex items-start gap-2 ${
-                              key === q.correct_answer
-                                ? "bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 font-bold ring-2 ring-emerald-400 dark:ring-emerald-600"
-                                : "bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                            }`}
-                          >
-                            <span className="font-extrabold">{key}.</span>
-                            <div className="flex-1">
-                              <MathText text={value || ""} />
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* 2. TRUE / FALSE TYPE */}
-                    {q.type === "true_false" && q.sub_questions && (
-                      <div className="space-y-2 mt-3">
-                        {q.sub_questions.map((sub, subIdx) => (
-                          <div
-                            key={sub.id || subIdx}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 px-4 py-2.5 text-sm"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="flex-1 font-medium text-slate-800 dark:text-slate-200">
-                              <MathText text={sub.content} />
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => updateTrueFalseAnswer(i, subIdx, "true")}
-                                className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
-                                  sub.answerKey === "true"
-                                    ? "bg-emerald-600 text-white shadow-sm"
-                                    : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400 hover:bg-emerald-100 hover:text-emerald-700"
-                                }`}
-                              >
-                                ✓ Đúng
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => updateTrueFalseAnswer(i, subIdx, "false")}
-                                className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
-                                  sub.answerKey === "false"
-                                    ? "bg-rose-600 text-white shadow-sm"
-                                    : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400 hover:bg-rose-100 hover:text-rose-700"
-                                }`}
-                              >
-                                ✗ Sai
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* 3. SHORT ANSWER TYPE */}
-                    {q.type === "short_answer" && (
-                      <div className="mt-3 space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                        <label className="text-xs font-bold text-slate-600 dark:text-slate-400 flex items-center gap-1">
-                          <Edit3 className="h-3.5 w-3.5" /> Đáp án ngắn chuẩn:
-                        </label>
-                        <input
-                          type="text"
-                          value={q.answer_key || ""}
-                          onChange={(e) => updateAnswerKeyText(i, e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-900 dark:text-white focus:border-[#0066cc] focus:outline-none focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/30"
-                          placeholder="Nhập đáp án ngắn (ví dụ: 12 hoặc 25)..."
-                        />
-                      </div>
-                    )}
-
-                    {/* 4. ESSAY TYPE */}
-                    {q.type === "essay" && (
-                      <div className="mt-3 space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                        <label className="text-xs font-bold text-slate-600 dark:text-slate-400 flex items-center gap-1">
-                          <Edit3 className="h-3.5 w-3.5" /> Đáp án / Hướng dẫn giải gợi ý (nếu có):
-                        </label>
-                        <textarea
-                          value={q.answer_key || ""}
-                          onChange={(e) => updateAnswerKeyText(i, e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-900 dark:text-white focus:border-[#0066cc] focus:outline-none focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/30 resize-none h-20"
-                          placeholder="Nhập đáp án gợi ý hoặc hướng dẫn giải..."
-                        />
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
+              ))}
             </div>
-          )}
-        </div>
+          </>}
+          <div className="h-2" />
+        </header>
 
-        {/* Footer */}
-        {status === "done" && (
-          <div className="border-t border-black/5 dark:border-white/5 p-4 sm:p-5 bg-slate-50/80 dark:bg-white/5 flex items-center justify-end gap-3 rounded-b-[2.5rem]">
-            <Button variant="outline" onClick={() => setStatus("idle")} className="rounded-full bg-white dark:bg-white/10 text-xs font-semibold px-5 py-2 active:scale-95 transition-all">
-              Tạo lại
-            </Button>
-            <Button variant="brand" onClick={handleSaveSelected} disabled={saving || selectedIndices.size === 0} className="rounded-full bg-[#0066cc] hover:bg-[#005bb5] shadow-lg shadow-blue-500/25 px-6 py-2 text-xs font-semibold active:scale-95 transition-all">
-              {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
-              Lưu {selectedIndices.size} câu đã chọn
-            </Button>
+        {reviewing ? (
+          <div id="question-import-panel" role="tabpanel" aria-labelledby={`import-tab-${tab}`} ref={list}
+            className="space-y-3 overflow-y-auto overscroll-contain p-3.5 sm:px-6 sm:py-4">
+            {tab === "all" && <label className="flex w-fit items-center gap-2 text-xs font-semibold sm:text-sm">
+              Loại câu hỏi
+              <select className="min-h-10 rounded-full border border-slate-200 bg-white px-3 dark:border-white/15 dark:bg-[#1d1d1f]"
+                value={activeFilter} onChange={(event) => jump("all", event.target.value as ImportType | "")}>
+                <option value="">Tất cả ({total})</option>
+                {Object.entries(QUESTION_TYPES).map(([key, label]) => {
+                  const count = typeCounts.get(key as ImportType);
+                  return count ? <option key={key} value={key}>{label} ({count})</option> : null;
+                })}
+              </select>
+            </label>}
+            {filt.slice(activePage * pageSize, (activePage + 1) * pageSize).map((question) => (
+              <QuestionImportCard key={question.key} question={question} problems={checks.get(question.key)?.problems ?? noProblems}
+                reviewIndex={tab === "all" ? reviewPositions.get(question.key) ?? 0 : 0}
+                expanded={expanded === question.key} inlineReview={tab === "issues"} activePaste={activePasteQuestionId === question.key}
+                uploading={uploading.has(question.key)} disabled={changesLocked} checking={checkingEdits && checks.get(question.key)?.question !== question} quiz={isQuiz} onExpand={toggleExpanded}
+                onUpdate={update} onRemove={remove} onRequestReview={requestReview} onReviewed={markReviewed} onPasteFocus={setActivePasteQuestionId}
+                onUploadState={setUploadState} onImage={onImage} />
+            ))}
+            {!filt.length && <p className="rounded-2xl bg-white p-5 text-sm text-slate-600 dark:bg-[#1d1d1f] dark:text-slate-300">
+              {tab === "issues" ? "Không còn câu nào cần kiểm tra." : "Không có câu hỏi trong danh sách này."}
+              {tab === "issues" && total > 0 && (
+                <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => jump("all", "")}>
+                  Xem đề để kiểm tra hoặc bổ sung ảnh
+                </Button>
+              )}
+            </p>}
+            {pages > 1 && <nav aria-label="Trang danh sách câu hỏi" className="flex items-center justify-between gap-2 py-1">
+              <Button type="button" variant="outline" size="sm" disabled={activePage === 0} onClick={() => {
+                setPage(activePage - 1); setExpanded(null); setActivePasteQuestionId(null); list.current?.scrollTo({ top: 0 });
+              }}>Trang trước</Button>
+              <span className="text-xs">Trang {activePage + 1}/{pages}</span>
+              <Button type="button" variant="outline" size="sm" disabled={activePage + 1 === pages} onClick={() => {
+                setPage(activePage + 1); setExpanded(null); setActivePasteQuestionId(null); list.current?.scrollTo({ top: 0 });
+              }}>Trang sau</Button>
+            </nav>}
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-3.5 sm:px-6 sm:py-4">
+            {isQuiz && <div className="flex flex-wrap gap-2" role="group" aria-label="Định dạng nhập Quiz">
+              {([["json", "JSON bộ đề"], ["text", "Văn bản A–D"]] as const).map(([kind, label]) => (
+                <Button key={kind} type="button" size="sm" variant={format === kind ? "brand" : "outline"}
+                  aria-pressed={format === kind} disabled={validatingInput} onClick={() => switchFormat(kind)}>
+                  {label}
+                </Button>
+              ))}
+            </div>}
+            <div className="flex flex-wrap gap-2">
+              {format === "json" &&
+              <Button type="button" variant="outline" size="sm" onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(QUESTION_IMPORT_PROMPT + (isQuiz ? "\nĐây là Quiz. Tất cả câu phải dùng type mcq." : ""));
+                  setError("");
+                  setNotice("Đã sao chép prompt.");
+                } catch {
+                  setError("Không sao chép được. Hãy cấp quyền clipboard và thử lại.");
+                }
+              }}><ClipboardCopy className="mr-1.5 size-4" />Sao chép prompt cho AI</Button>}
+              {format === "json" && <Button type="button" variant="outline" size="sm" loading={readingFile} disabled={parsing} onClick={() => fileInput.current?.click()}>
+                {!readingFile && <FileUp className="mr-1.5 size-4" />}Chọn tệp .json
+              </Button>}
+              <input ref={fileInput} type="file" accept=".json,application/json" aria-label="Tải tệp JSON" className="hidden" onChange={(event) => {
+                const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void loadFile(file);
+              }} />
+              <Button type="button" size="sm" variant="ghost" disabled={!raw || validatingInput} onClick={() => { inputByFormat.current[format] = ""; setRaw(""); setError(""); setNotice(""); }}>Xóa nội dung</Button>
+            </div>
+            {format === "json" && <p id="question-import-hint" className="text-sm text-slate-600 dark:text-slate-300">
+              Dán bộ đề hoặc chọn tệp .json, tối đa 100 câu và 1 MB. {isQuiz && "Quiz dùng câu trắc nghiệm A–D."}
+            </p>}
+            <label htmlFor="question-import-json" className="text-sm font-semibold">{format === "json" ? "JSON bộ đề" : "Câu hỏi trắc nghiệm"}</label>
+            <textarea id="question-import-json" spellCheck={false} value={raw} readOnly={validatingInput} aria-describedby={format === "json" ? "question-import-hint" : undefined}
+              onChange={(event) => { setRaw(event.target.value); setError(""); setNotice(""); }}
+              placeholder={format === "json" ? "Dán JSON dbaq-lms-v1 hoặc khối Markdown JSON…" : "Câu 1. …\nA. …\nB. …\nC. …\nD. …"}
+              className="min-h-40 flex-1 resize-none rounded-2xl border border-slate-200 bg-white p-3 font-mono text-sm outline-none focus:border-[#0066cc] focus:ring-2 focus:ring-blue-500/25 dark:border-white/15 dark:bg-black/25" />
+            {format === "text" && <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+              <label className="text-sm font-semibold">Bảng đáp án (tùy chọn)
+                <textarea className="mt-1 w-full rounded-xl border border-slate-200 bg-transparent p-2 text-sm dark:border-white/15"
+                  value={answerKey} readOnly={parsing} rows={2} placeholder="1. A, 2. C, …" onChange={(event) => setAnswerKey(event.target.value)} />
+              </label>
+              <label className="text-sm font-semibold">Số câu đầu để nhập
+                <input className="mt-1 w-full rounded-xl border border-slate-200 bg-transparent p-2 text-sm dark:border-white/15"
+                  type="number" min={1} max={100} value={limit} readOnly={parsing} placeholder="Tất cả" onChange={(event) => setLimit(event.target.value)} />
+              </label>
+            </div>}
+            {parsing && <p role="status" className="text-sm text-[#0066cc] dark:text-blue-300">Đang đọc và kiểm tra bộ đề…</p>}
+            {notice && <p role="status" className="text-xs text-slate-600 dark:text-slate-300">{notice}</p>}
           </div>
         )}
-      </div>
 
-      {/* Sub-modal: Import đáp án */}
-      {isImportModalOpen && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 animate-fade-in">
-          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-md" onClick={() => setIsImportModalOpen(false)} />
-          <div className="relative z-10 w-full max-w-lg rounded-[2.25rem] bg-white/95 dark:bg-[#18181b]/95 backdrop-blur-2xl p-6 sm:p-7 shadow-2xl border border-white/80 dark:border-white/10 space-y-4">
-            <div className="flex items-center justify-between border-b border-black/5 dark:border-white/5 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-xl bg-blue-500/10 dark:bg-blue-500/20 text-[#0066cc] dark:text-blue-400 flex items-center justify-center font-bold">
-                  <Download className="h-4 w-4" />
-                </div>
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                  Import đáp án hàng loạt [{activeTypeObj?.label}]
-                </h3>
-              </div>
-              <button
-                onClick={() => setIsImportModalOpen(false)}
-                className="rounded-full p-1.5 text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                {questionType === "mcq" && "💡 Dán bảng (| Câu | Đáp án |) hoặc danh sách (1. A, 11-B). Hệ thống tự lọc ký tự thừa và gán đáp án A/B/C/D theo thứ tự."}
-                {questionType === "true_false" && "💡 Dán bảng (| Câu | Đúng |) hoặc danh sách (1-Đúng, 2-Sai, 1: Đ S Đ S). Hệ thống tự gán Đúng/Sai theo thứ tự từng mệnh đề."}
-                {questionType === "short_answer" && "💡 Dán bảng (| Câu | Đáp án |) hoặc danh sách (1. 15.5, Câu 1: -3). Hệ thống gán đáp án ngắn theo thứ tự."}
-                {questionType === "essay" && "💡 Dán bảng hoặc danh sách hướng dẫn giải theo thứ tự các câu hỏi."}
+        <footer className="space-y-2 border-t border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#1d1d1f] sm:px-6">
+          {error && <p role="alert" className="max-h-24 overflow-auto rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900 dark:bg-rose-950/60 dark:text-rose-200">{error}</p>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {reviewing ? <>
+              <p aria-live="polite" className="text-xs text-slate-600 dark:text-slate-300">
+                {checkingEdits ? "Đang kiểm tra thay đổi…" : missingImages ? `Còn ${missingImages} câu thiếu ảnh.`
+                  : needsReview.length ? `Còn ${needsReview.length} câu cần kiểm tra.`
+                  : `${total} câu sẽ được thêm vào cuối ${isQuiz ? "Quiz" : "bài tập"}.`}
               </p>
-
-              <textarea
-                value={importText}
-                onChange={(e) => setImportText(e.target.value)}
-                rows={8}
-                className="w-full rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/5 px-4 py-3 text-xs font-mono text-slate-900 dark:text-white focus:border-[#0066cc] focus:bg-white dark:focus:bg-[#18181b] focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition resize-none placeholder:text-slate-400"
-                placeholder={
-                  questionType === "mcq"
-                    ? "| Câu | Đáp án |\n|-----|--------|\n| 1   | A      |\n| 2   | B      |"
-                    : questionType === "true_false"
-                    ? "| Câu | Đáp án |\n| 1 | Đúng |\n| 2 | Sai |"
-                    : "| Câu | Đáp án |\n| 1 | 15.5 |\n| 2 | -3.14 |"
-                }
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-black/5 dark:border-white/5">
-              <Button variant="outline" size="sm" onClick={() => setIsImportModalOpen(false)} className="rounded-full text-xs px-4">
-                Hủy
-              </Button>
-              <Button variant="brand" size="sm" onClick={handleApplyImportAnswers} className="rounded-full bg-[#0066cc] hover:bg-[#005bb5] text-xs px-5 shadow-md shadow-blue-500/20 active:scale-95 transition-all">
-                Áp dụng đáp án
-              </Button>
-            </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" size="sm" disabled={changesLocked || uploading.size > 0} onClick={() => {
+                  setActivePasteQuestionId(null); setError(""); setReviewingInput(false);
+                }}>Sửa dữ liệu nguồn</Button>
+                <Button type="button" variant="brand" size="sm" loading={saving}
+                  disabled={!total || uploading.size > 0 || checkingEdits || (tab === "issues" && needsReview.length > 0)} onClick={() => {
+                  if (!uncertain && needsReview.length) {
+                    jump("issues", "");
+                    requestAnimationFrame(() => document.getElementById("import-tab-issues")?.focus());
+                  } else void save();
+                }}>
+                  {saving ? "Đang lưu…" : uncertain ? "Thử lưu lại" : tab === "all" && needsReview.length ? "Tới câu cần kiểm tra" : `Thêm ${total} câu`}
+                </Button>
+              </div>
+            </> : <div className="ml-auto flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={close}>Đóng</Button>
+              {questions && <Button type="button" variant="outline" size="sm" disabled={validatingInput} onClick={() => {
+                const previous = draftInput.current;
+                if (!previous) return;
+                rawVersion.current++; setRaw(previous.raw); setFormat(previous.format); setAnswerKey(previous.answerKey); setLimit(previous.limit);
+                setReviewingInput(true); setError(""); setNotice("");
+                jump(needsReview.length ? "issues" : "all", "");
+              }}>Tiếp tục kiểm tra bản hiện tại</Button>}
+              <Button type="button" variant="brand" size="sm" loading={parsing} disabled={!raw.trim() || readingFile} onClick={() => void parse()}>Xem trước bộ đề</Button>
+            </div>}
           </div>
-        </div>
-      )}
-
-      {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
-    </div>,
+        </footer>
+      </div>
+    </dialog>,
     document.body
   );
 }

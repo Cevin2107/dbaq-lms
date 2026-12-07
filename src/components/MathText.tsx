@@ -1,5 +1,6 @@
 import katex from "katex";
 import React from "react";
+import { splitTableCells as parseMarkdownTableCells } from "@/lib/questionTables";
 
 interface MathTextProps {
   text: string;
@@ -20,13 +21,6 @@ interface ContentBlock {
 
 type TextBlock = TableBlock | ContentBlock;
 
-function parseMarkdownTableCells(line: string): string[] {
-  let trimmed = line.trim();
-  if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
-  if (trimmed.endsWith("|")) trimmed = trimmed.slice(0, -1);
-  return trimmed.split("|").map((cell) => cell.trim());
-}
-
 function parseAlignments(sepLine: string): ("left" | "center" | "right")[] {
   const cells = parseMarkdownTableCells(sepLine);
   return cells.map((cell) => {
@@ -40,8 +34,8 @@ function parseAlignments(sepLine: string): ("left" | "center" | "right")[] {
 
 function isTableSeparatorLine(line: string): boolean {
   const trimmed = line.trim();
-  if (!trimmed.includes("-")) return false;
-  return /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(trimmed);
+  const cells = parseMarkdownTableCells(trimmed);
+  return trimmed.includes("|") && cells.length > 0 && cells.every((cell) => /^:?-{2,}:?$/.test(cell));
 }
 
 function isPipeTableLine(line: string): boolean {
@@ -49,9 +43,7 @@ function isPipeTableLine(line: string): boolean {
   if (!trimmed) return false;
   if (/^(?:\*\*)?(?:Câu|Question)\s*\d+/i.test(trimmed)) return false;
   if (/^[A-D]\s*[\).:-]/i.test(trimmed)) return false;
-  if (trimmed.startsWith("|") && (trimmed.endsWith("|") || trimmed.includes("|"))) return true;
-  const count = (trimmed.match(/\|/g) || []).length;
-  return count >= 2;
+  return parseMarkdownTableCells(trimmed).length >= 2;
 }
 
 function splitTabularLine(line: string): string[] {
@@ -101,7 +93,9 @@ function splitMarkdownTableBlocks(text: string): TextBlock[] {
       i += 2; // Skip header and separator
 
       while (i < lines.length && lines[i].includes("|") && lines[i].trim().length > 0 && !isTableSeparatorLine(lines[i])) {
-        rows.push(parseMarkdownTableCells(lines[i]));
+        const cells = parseMarkdownTableCells(lines[i]);
+        if (!lines[i].trim().startsWith("|") && cells.length !== headers.length) break;
+        rows.push(cells);
         i++;
       }
 
@@ -127,7 +121,9 @@ function splitMarkdownTableBlocks(text: string): TextBlock[] {
       i += 1; // Move to next line (first data row)
 
       while (i < lines.length && isPipeTableLine(lines[i])) {
-        rows.push(parseMarkdownTableCells(lines[i]));
+        const cells = parseMarkdownTableCells(lines[i]);
+        if (cells.length !== headers.length) break;
+        rows.push(cells);
         i++;
       }
 
@@ -262,6 +258,12 @@ function normalizeMathDelimiters(text: string) {
 }
 
 function renderLatexSegment(content: string, displayMode: boolean) {
+  const options = { displayMode, output: "html" as const, strict: "ignore" as const, maxExpand: 500, maxSize: 30 };
+  try {
+    return katex.renderToString(content, { ...options, throwOnError: true });
+  } catch {
+    // Retain tolerance for malformed OCR delimiters in existing questions.
+  }
   const normalizedContent = content
     // Recover malformed delimiters from AI/OCR output.
     .replace(/≤ft/g, "\\left")
@@ -270,14 +272,9 @@ function renderLatexSegment(content: string, displayMode: boolean) {
     .replace(/\\{2,}(?=(?:left|right|frac|sqrt|sum|int|lim|sin|cos|tan|log|ln|pi|alpha|beta|gamma|theta)\b)/g, "\\");
 
   try {
-    return katex.renderToString(normalizedContent, {
-      throwOnError: false,
-      displayMode,
-      output: "html",
-      strict: "ignore",
-    });
+    return katex.renderToString(normalizedContent, { ...options, throwOnError: false });
   } catch {
-    return content;
+    return null;
   }
 }
 
@@ -354,6 +351,7 @@ function renderContentBlock(text: string, className?: string) {
         }
 
         const html = renderLatexSegment(segment.value, Boolean(segment.displayMode));
+        if (html === null) return <span key={index}>{segment.value}</span>;
         return (
           <span
             key={index}

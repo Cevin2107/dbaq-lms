@@ -1,0 +1,142 @@
+{
+  "schema_version": "dbaq-lms-v1",
+  "total_questions": 5,
+  "aiQuestions": [
+    {
+      "source": "Bộ đề thử Auto tạo câu hỏi",
+      "requires_image": false,
+      "needs_review": false,
+      "id": "Q001",
+      "type": "essay",
+      "question": "Tính trung bình cộng số sách đọc trong ba tháng và giải thích cách tính.",
+      "table": {
+        "caption": "Số sách đọc",
+        "headers": [
+          "Tháng 1",
+          "Tháng 2",
+          "Tháng 3"
+        ],
+        "rows": [
+          [
+            3,
+            6,
+            9
+          ]
+        ]
+      },
+      "answer_key": "\\((3+6+9)/3=6\\) quyển.",
+      "explanation": "Lấy tổng số sách chia cho số tháng."
+    },
+    {
+      "source": "Bộ đề thử Auto tạo câu hỏi",
+      "requires_image": false,
+      "needs_review": false,
+      "id": "Q002",
+      "type": "short_answer",
+      "question": {
+        "text": "Tính độ dịch chuyển từ \\(t=0\\) đến \\(t=4\\) giây, tính bằng mét.",
+        "table": {
+          "headers": [
+            "t (s)",
+            "x (m)"
+          ],
+          "rows": [
+            {
+              "t (s)": 0,
+              "x (m)": 4
+            },
+            {
+              "t (s)": 4,
+              "x (m)": -2
+            }
+          ]
+        }
+      },
+      "answer_key": "-6",
+      "explanation": "\\(\\Delta x=x_2-x_1=-2-4=-6\\)."
+    },
+    {
+      "source": "Bộ đề thử Auto tạo câu hỏi",
+      "requires_image": false,
+      "needs_review": false,
+      "id": "Q003",
+      "type": "mcq",
+      "question": "Giá trị lớn nhất trong các mẫu là gì?\n\n| Mẫu | Giá trị |\n| --- | ---: |\n| A \\| B | 2 |\n| C | \\(|-5|\\) |\n| D | \\(\\lVert-3\\rVert\\) |",
+      "options": {
+        "A": "2",
+        "B": "3",
+        "C": "5",
+        "D": "7"
+      },
+      "correct_answer": "C",
+      "explanation": "\\(|-5|=5\\)."
+    },
+    {
+      "source": "Bộ đề thử Auto tạo câu hỏi",
+      "requires_image": false,
+      "needs_review": false,
+      "id": "Q004",
+      "type": "true_false",
+      "question": "Cho hàm số \\(y=2x-1\\) và bảng giá trị.",
+      "table": {
+        "headers": [
+          "x",
+          "y"
+        ],
+        "rows": [
+          [
+            0,
+            -1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ]
+      },
+      "sub_questions": [
+        {
+          "order": 1,
+          "content": "Khi \\(x=0\\), ta có \\(y=-1\\).",
+          "answerKey": "true"
+        },
+        {
+          "order": 2,
+          "content": "Khi \\(x=1\\), ta có \\(y=3\\).",
+          "answerKey": "false"
+        },
+        {
+          "order": 3,
+          "content": "Khi \\(x=2\\), ta có \\(y=3\\).",
+          "answerKey": "true"
+        },
+        {
+          "order": 4,
+          "content": "Đồ thị đi qua gốc tọa độ.",
+          "answerKey": "false"
+        }
+      ],
+      "explanation": "Thế từng giá trị \\(x\\) vào công thức."
+    },
+    {
+      "source": "Bộ đề thử Auto tạo câu hỏi",
+      "requires_image": false,
+      "needs_review": false,
+      "id": "Q005",
+      "type": "mcq",
+      "question": "Số tam giác là bao nhiêu?\n\nHình\tSố lượng\nTam giác\t8\nTứ giác\t5",
+      "options": {
+        "A": "3",
+        "B": "5",
+        "C": "8",
+        "D": "13"
+      },
+      "correct_answer": "C",
+      "explanation": "Đọc hàng Tam giác."
+    }
+  ]
+}

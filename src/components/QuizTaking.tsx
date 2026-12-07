@@ -32,10 +32,15 @@ interface Props {
   initialStudentName?: string;
 }
 
-interface QuestionFeedback {
-  selectedChoice: string;
-  isCorrect: boolean;
-  correctChoice: string;
+async function requestQuizFeedback(sessionId: string, answer?: { questionId: string; choice: string }) {
+  const response = await fetch(`/api/student-sessions/${sessionId}/quiz-feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(answer ?? {}),
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!response.ok) throw new Error("Quiz feedback unavailable");
+  return await response.json() as { selected: string | null; feedback: Record<string, string> };
 }
 
 function shuffleArray<T>(array: T[]): T[] {
@@ -65,6 +70,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   const [studentName, setStudentName] = useState(initialStudentName || "Học sinh");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const quizConfig = assignment.quizConfig || {};
+  const instantFeedback = quizConfig.instantFeedback !== false && !assignment.hideScore;
 
   // Filter actual non-section questions
   const nonSectionQuestions = useMemo(() => {
@@ -88,13 +94,11 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
       string,
       {
         displayOptions: Array<{ letter: string; text: string; originalLetter: string }>;
-        correctDisplayLetter: string;
       }
     > = {};
 
     for (const q of preparedQuestions) {
       const rawChoices = q.choices && q.choices.length > 0 ? q.choices : ["", "", "", ""];
-      const rawAnswerKey = (q.answerKey || "A").trim().toUpperCase();
 
       // Original options with their original letters (A=0, B=1, C=2, D=3)
       let items = rawChoices.map((text, idx) => ({
@@ -113,14 +117,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
         originalLetter: item.originalLetter,
       }));
 
-      // Find which display letter corresponds to the original answerKey
-      const correctItem = displayOptions.find((d) => d.originalLetter === rawAnswerKey);
-      const correctDisplayLetter = correctItem ? correctItem.letter : rawAnswerKey;
-
-      map[q.id] = {
-        displayOptions,
-        correctDisplayLetter,
-      };
+      map[q.id] = { displayOptions };
     }
 
     return map;
@@ -129,7 +126,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [feedbacks, setFeedbacks] = useState<Record<string, QuestionFeedback>>({});
+  const [feedbacks, setFeedbacks] = useState<Record<string, string>>({});
   const [startTime] = useState(Date.now());
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -148,7 +145,13 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
   const currentQ = preparedQuestions[currentIndex];
   const totalQuestions = preparedQuestions.length;
-  const currentFeedback = currentQ ? feedbacks[currentQ.id] : undefined;
+  const selectedAnswer = currentQ ? answers[currentQ.id] : undefined;
+  const correctAnswer = instantFeedback && currentQ ? feedbacks[currentQ.id] : undefined;
+  const displayOptions = currentQ ? questionOptionsMap[currentQ.id]?.displayOptions : undefined;
+  const currentFeedback = selectedAnswer && correctAnswer ? {
+    isCorrect: selectedAnswer === correctAnswer,
+    correctChoice: displayOptions?.find((option) => option.originalLetter === correctAnswer)?.letter ?? correctAnswer,
+  } : undefined;
   const answeredCount = Object.keys(answers).length;
 
   const draftKey = useMemo(() => `quiz-draft-${assignment.id}`, [assignment.id]);
@@ -241,27 +244,11 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
           if (loadedDraft && Object.keys(loadedDraft).length > 0) {
             setAnswers(loadedDraft);
 
-            // Reconstruct feedbacks for answered questions
-            const restoredFeedbacks: Record<string, QuestionFeedback> = {};
-            for (const q of preparedQuestions) {
-              const answeredLetter = loadedDraft[q.id];
-              if (answeredLetter) {
-                const qConfig = questionOptionsMap[q.id];
-                const rawKey = (q.answerKey || "A").trim().toUpperCase();
-                const correctDisplay = qConfig?.correctDisplayLetter || rawKey;
-
-                // Find display letter that matches answered originalLetter
-                const matchedOption = qConfig?.displayOptions.find((d) => d.originalLetter === answeredLetter);
-                const displayChoice = matchedOption ? matchedOption.letter : answeredLetter;
-
-                restoredFeedbacks[q.id] = {
-                  selectedChoice: displayChoice,
-                  isCorrect: answeredLetter.toUpperCase() === rawKey,
-                  correctChoice: correctDisplay,
-                };
-              }
+            if (instantFeedback) {
+              void requestQuizFeedback(activeSessionId).then(({ feedback }) => {
+                setFeedbacks((current) => ({ ...current, ...feedback }));
+              }).catch((error) => console.warn("Unable to restore Quiz feedback:", error));
             }
-            setFeedbacks(restoredFeedbacks);
 
             // Jump to the first question that hasn't been answered yet
             const firstUnansweredIndex = preparedQuestions.findIndex((q) => !loadedDraft?.[q.id]);
@@ -281,7 +268,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     };
 
     initOrResumeSession();
-  }, [assignment.id, initialStudentName, studentName, draftKey, preparedQuestions, questionOptionsMap]);
+  }, [assignment.id, initialStudentName, studentName, draftKey, preparedQuestions, instantFeedback]);
 
   // Submit handler
   const handleFinish = useCallback(
@@ -398,43 +385,37 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
   // Choice selection
   const handleSelectOption = (choiceLetter: string) => {
-    if (!currentQ || currentFeedback || submitting || !readyToWork || timeUp) return;
-
-    // Retrieve correct display choice from questionOptionsMap
-    const questionConfig = questionOptionsMap[currentQ.id];
-    const correctDisplayLetter = questionConfig?.correctDisplayLetter || (currentQ.answerKey || "A").trim().toUpperCase();
-    const isCorrect = choiceLetter.toUpperCase() === correctDisplayLetter;
+    if (!currentQ || selectedAnswer || submitting || !readyToWork || timeUp) return;
 
     // Find original letter to store in submission answers (matches DB answer_key)
     const selectedOption = currentOptions.find((opt) => opt.letter === choiceLetter);
     const originalLetter = selectedOption?.originalLetter || choiceLetter;
 
-    const newFeedback: QuestionFeedback = {
-      selectedChoice: choiceLetter,
-      isCorrect,
-      correctChoice: correctDisplayLetter,
-    };
-
     const nextAnswers = { ...answers, [currentQ.id]: originalLetter };
     setAnswers(nextAnswers);
-    setFeedbacks((prev) => ({ ...prev, [currentQ.id]: newFeedback }));
 
     // Save draft locally and to server immediately
     try {
       localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers: nextAnswers }));
       if (sessionId) {
         draftWrite.current = draftWrite.current.then(async () => {
-          await fetch(`/api/student-sessions/${sessionId}/draft`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ draftAnswers: { [currentQ.id]: originalLetter } }),
-            signal: AbortSignal.timeout(10_000),
-          });
+          if (instantFeedback) {
+            try {
+              const { selected, feedback } = await requestQuizFeedback(sessionId, { questionId: currentQ.id, choice: originalLetter });
+              if (selected && selected !== originalLetter) {
+                setAnswers((current) => ({ ...current, [currentQ.id]: selected }));
+              }
+              setFeedbacks((current) => ({ ...current, ...feedback }));
+              if (feedback[currentQ.id]) playSound((selected ?? originalLetter) === feedback[currentQ.id]);
+              return;
+            } catch (error) {
+              console.warn("Unable to load Quiz feedback:", error);
+            }
+          }
+          await saveWorkDraft(sessionId, { [currentQ.id]: originalLetter });
         }).catch((cause) => console.warn("Unable to sync quiz draft", cause));
       }
     } catch {}
-
-    playSound(isCorrect);
 
     // Auto advance if configured
     if (quizConfig.autoAdvance) {
@@ -501,7 +482,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     );
   }
 
-  const progressPercent = Math.round(((currentIndex + (currentFeedback ? 1 : 0)) / totalQuestions) * 100);
+  const progressPercent = Math.round(((currentIndex + (selectedAnswer ? 1 : 0)) / totalQuestions) * 100);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f5f5f7] dark:bg-[#000000] text-slate-900 dark:text-slate-100 transition-colors">
@@ -638,15 +619,15 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
         {/* 4 Answer Options Grid (1 col on mobile or if formula is long, 2 cols on tablet/desktop) */}
         <div className={clsx("grid gap-3.5 sm:gap-4 mb-6", isLongChoice ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
           {currentOptions.map((opt) => {
-            const isSelected = currentFeedback?.selectedChoice === opt.letter;
+            const isSelected = selectedAnswer === opt.originalLetter;
             const isCorrectOption = currentFeedback?.correctChoice === opt.letter;
-            const isAnswered = Boolean(currentFeedback);
+            const isAnswered = Boolean(selectedAnswer);
 
             // Styling states
             let cardStyle = "bg-white/90 dark:bg-[#18181b]/90 border-black/5 dark:border-white/10 hover:border-purple-500/40 hover:shadow-lg hover:-translate-y-0.5";
             let letterStyle = "bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300";
 
-            if (isAnswered) {
+            if (currentFeedback) {
               if (isCorrectOption) {
                 // Correct answer is highlighted in GREEN (solid, no pulsing)
                 cardStyle = "bg-emerald-500/15 dark:bg-emerald-500/20 border-emerald-500 ring-2 ring-emerald-500 text-emerald-950 dark:text-emerald-100 shadow-sm";
@@ -660,6 +641,9 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
                 cardStyle = "opacity-30 bg-slate-100/50 dark:bg-white/5 border-transparent text-slate-400 dark:text-slate-500 pointer-events-none transition-opacity duration-300";
                 letterStyle = "bg-slate-200/50 dark:bg-white/5 text-slate-400";
               }
+            } else if (isSelected) {
+              cardStyle = "border-[#0066cc] bg-blue-50 ring-2 ring-blue-500/30 dark:bg-blue-950/45";
+              letterStyle = "bg-[#0066cc] text-white";
             }
 
             return (
@@ -684,7 +668,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
                 >
                   {isAnswered && isCorrectOption ? (
                     <CheckCircle2 className="h-5 w-5" />
-                  ) : isAnswered && isSelected && !currentFeedback?.isCorrect ? (
+                  ) : currentFeedback && isSelected && !currentFeedback.isCorrect ? (
                     <XCircle className="h-5 w-5" />
                   ) : (
                     opt.letter
@@ -719,7 +703,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
           </button>
 
           {/* Nếu câu hiện tại đã làm (có feedback), cho phép tiến tới câu tiếp theo ngay cả khi chưa hết đếm ngược */}
-          {Boolean(currentFeedback) && (
+          {Boolean(selectedAnswer) && (
             <button
               type="button"
               onClick={() => handleNext()}

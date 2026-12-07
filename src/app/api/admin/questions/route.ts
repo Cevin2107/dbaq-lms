@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminAuth } from "@/lib/adminAuth";
-import { bulkDeleteQuestions, createQuestion, fetchQuestions } from "@/lib/supabaseHelpers";
+import { bulkDeleteQuestions, createQuestion, fetchQuestionsAdmin } from "@/lib/supabaseHelpers";
 
 export async function GET(req: NextRequest) {
   const isAuth = await checkAdminAuth();
@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const assignmentId = searchParams.get("assignmentId");
     if (!assignmentId) return NextResponse.json({ error: "Missing assignmentId" }, { status: 400 });
 
-    const questions = await fetchQuestions(assignmentId, { includeAnswerKey: true });
+    const questions = await fetchQuestionsAdmin(assignmentId);
     return NextResponse.json({ questions });
   } catch (error) {
     console.error("Error fetching questions:", error);

@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { startTransition, useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -6,15 +7,18 @@ import { countActualQuestions } from "@/lib/utils";
 import { AiGeneratorModal } from "./AiGeneratorModal";
 import { AutoQuizImportModal } from "./AutoQuizImportModal";
 import { QuestionEditorModal } from "./QuestionEditorModal";
-import { GripVertical, Plus, Settings2, Trash2, Edit2, CheckCircle2, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowDownUp, GripVertical, Plus, Settings2, Trash2, Edit2, CheckCircle2, Zap } from "lucide-react";
 import Toast from "@/components/Toast";
 import { MathText } from "@/components/MathText";
 import { broadcastQuestionsUpdate } from "@/lib/broadcastQuestions";
+import { QUESTION_TYPES, type ImportType } from "../question-import/schema";
+import { sortQuestionsByType, STANDARD_QUESTION_ORDER } from "./questionOrder";
+import { QuestionBodyOnScreen } from "./QuestionBodyOnScreen";
+import type { Question } from "@/lib/types";
 
 export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = false }: { assignmentId: string; initialQuestions: any[]; isQuiz?: boolean }) {
   const [questions, setQuestions] = useState<any[]>(initialQuestions);
   const [showAiModal, setShowAiModal] = useState(false);
-  const [showAutoQuizModal, setShowAutoQuizModal] = useState(false);
   const [showEditorModal, setShowEditorModal] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<any | null>(null);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
@@ -23,22 +27,55 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [isDeletingBulk, setIsDeletingBulk] = useState(false);
+  const [groupOrder, setGroupOrder] = useState<ImportType[] | null>(null);
+  const [reordering, setReordering] = useState(false);
+  const [syncingImport, setSyncingImport] = useState(false);
+  const reorderInFlight = useRef(false);
+  const queryClient = useQueryClient();
+  const refreshVersion = useRef(0);
 
-  // Auto reload questions after AI generation or changes
-  const refreshQuestions = useCallback(async () => {
+  const refreshQuestions = useCallback(async (signal?: AbortSignal, failureMessage = "Không thể tải danh sách câu hỏi") => {
+    const version = ++refreshVersion.current;
     try {
-      const res = await fetch(`/api/admin/questions?assignmentId=${assignmentId}`);
+      const res = await fetch(`/api/admin/questions?assignmentId=${encodeURIComponent(assignmentId)}`, {
+        cache: "no-store", signal: signal ?? AbortSignal.timeout(12_000),
+      });
       if (!res.ok) throw new Error("Failed to fetch questions");
       const data = await res.json();
-      setQuestions(data.questions || []);
-    } catch {
-      setToast({ message: "Không thể tải danh sách câu hỏi", type: "error" });
+      if (!Array.isArray(data.questions)) throw new Error("Invalid question list");
+      if (signal?.aborted || version !== refreshVersion.current) return false;
+      setQuestions(data.questions);
+      queryClient.setQueryData(["admin-questions", assignmentId], data.questions);
+      return true;
+    } catch (error) {
+      if (!signal?.aborted && version === refreshVersion.current) {
+        console.error("Error refreshing admin questions:", error);
+        setToast({ message: failureMessage, type: "error" });
+      }
+      return false;
     }
-  }, [assignmentId]);
+  }, [assignmentId, queryClient]);
 
   useEffect(() => {
-    refreshQuestions();
+    const controller = new AbortController();
+    void refreshQuestions(controller.signal);
+    return () => controller.abort();
   }, [refreshQuestions]);
+
+  const handleAutoSave = (message: string, snapshot?: Question[]) => {
+    setToast({ message, type: "success" });
+    if (snapshot) {
+      refreshVersion.current++;
+      startTransition(() => {
+        setQuestions(snapshot);
+        queryClient.setQueryData(["admin-questions", assignmentId], snapshot);
+      });
+    } else {
+      setSyncingImport(true);
+      void refreshQuestions(undefined, `${message} Chưa tải được danh sách. Hãy mở lại tab Soạn câu hỏi.`)
+        .finally(() => setSyncingImport(false));
+    }
+  };
 
   // Cleanup auto-scroll interval on unmount
   useEffect(() => {
@@ -87,8 +124,26 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
     }
   };
 
+  const availableGroups = STANDARD_QUESTION_ORDER.filter((type) => questions.some((question) => question.type === type));
+  const sortGroups = groupOrder ? [
+    ...groupOrder.filter((type) => availableGroups.includes(type)),
+    ...availableGroups.filter((type) => !groupOrder.includes(type)),
+  ] : [];
+  const groupedQuestions = groupOrder ? sortQuestionsByType(questions, sortGroups) : questions;
+  const hasNewOrder = groupedQuestions.some((question, index) => question.id !== questions[index].id);
+  const questionNumbers = new Map(groupedQuestions.filter((question) => question.type !== "section")
+    .map((question, index) => [question.id, index + 1]));
+
+  const moveGroup = (index: number, direction: number) => {
+    const target = index + direction;
+    if (target < 0 || target >= sortGroups.length) return;
+    const next = [...sortGroups];
+    [next[index], next[target]] = [next[target], next[index]];
+    setGroupOrder(next);
+  };
+
   const handleDrop = async (targetId: string) => {
-    if (!draggedId || draggedId === targetId) return;
+    if (reorderInFlight.current || groupOrder || !draggedId || draggedId === targetId) return;
     const oldIndex = questions.findIndex(q => q.id === draggedId);
     const newIndex = questions.findIndex(q => q.id === targetId);
     if (oldIndex === -1 || newIndex === -1) return;
@@ -96,26 +151,43 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
     const newArr = [...questions];
     const [moved] = newArr.splice(oldIndex, 1);
     newArr.splice(newIndex, 0, moved);
-    setQuestions(newArr);
-    
-    // Call API to reorder
+    await persistOrder(newArr);
+  };
+
+  const persistOrder = async (ordered: typeof questions) => {
+    if (reorderInFlight.current) return;
+    reorderInFlight.current = true;
+    setReordering(true);
     try {
       const res = await fetch("/api/admin/questions/reorder", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           assignmentId,
-          orderedIds: newArr.map(q => q.id),
+          orderedIds: ordered.map(q => q.id),
+          expectedIds: questions.map(q => q.id),
         }),
       });
+      const result = await res.json();
       if (!res.ok) {
-        throw new Error("Reorder failed");
+        const refreshed = res.status === 409 && await refreshQuestions();
+        setToast({ message: res.status === 409 && !refreshed
+          ? "Bộ câu hỏi vừa thay đổi. Hãy mở lại tab Soạn câu hỏi."
+          : result.error || "Chưa lưu được thứ tự câu hỏi.", type: "error" });
+        return;
       }
-      broadcastQuestionsUpdate(assignmentId);
-      setToast({ message: "Sắp xếp thành công", type: "success" });
-    } catch {
-      setToast({ message: "Sắp xếp thất bại", type: "error" });
-      refreshQuestions();
+      setQuestions(ordered.map((question, index) => ({ ...question, order: index + 1 })));
+      setGroupOrder(null);
+      void broadcastQuestionsUpdate(assignmentId);
+      const refreshed = await refreshQuestions();
+      setToast(refreshed ? { message: "Đã lưu thứ tự câu hỏi.", type: "success" }
+        : { message: "Đã lưu thứ tự. Mở lại tab Soạn câu hỏi để xem điểm cập nhật.", type: "error" });
+    } catch (error) {
+      console.error("Question reorder failed:", error);
+      setToast({ message: "Chưa xác nhận được thứ tự. Hãy thử lại.", type: "error" });
+    } finally {
+      setReordering(false);
+      reorderInFlight.current = false;
     }
   };
 
@@ -187,6 +259,7 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
               </span>
             )}
           </p>
+          {syncingImport && <p role="status" className="text-xs text-[#0066cc] dark:text-blue-300">Đang cập nhật danh sách câu hỏi…</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {isSelectionMode ? (
@@ -204,29 +277,61 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
           ) : (
             <>
               {questions.length > 0 && (
-                <Button variant="outline" size="sm" onClick={() => setIsSelectionMode(true)} className="rounded-full bg-white/80 dark:bg-white/5 border-black/[0.06] dark:border-white/10 text-xs font-semibold px-4 py-2 hover:bg-black/[0.04] dark:hover:bg-white/10 active:scale-95 transition-all">
+                <Button variant="outline" size="sm" disabled={reordering || groupOrder !== null} onClick={() => setIsSelectionMode(true)} className="rounded-full bg-white/80 dark:bg-white/5 border-black/[0.06] dark:border-white/10 text-xs font-semibold px-4 py-2 hover:bg-black/[0.04] dark:hover:bg-white/10 active:scale-95 transition-all">
                    Chọn nhiều
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => { setEditingQuestion(null); setShowEditorModal(true); }} className="rounded-full bg-white/80 dark:bg-white/5 border-black/[0.06] dark:border-white/10 text-xs font-semibold px-4 py-2 hover:bg-black/[0.04] dark:hover:bg-white/10 active:scale-95 transition-all">
+              {availableGroups.length > 1 && <Button variant="outline" size="sm" disabled={reordering} aria-expanded={groupOrder !== null}
+                aria-controls="question-order-settings" onClick={() => {
+                  setToast(null);
+                  setGroupOrder(groupOrder ? null : availableGroups);
+                }}>
+                <ArrowDownUp className="size-4" aria-hidden /> Sắp xếp câu
+              </Button>}
+              <Button variant="outline" size="sm" disabled={reordering || groupOrder !== null} onClick={() => { setEditingQuestion(null); setShowEditorModal(true); }} className="rounded-full bg-white/80 dark:bg-white/5 border-black/[0.06] dark:border-white/10 text-xs font-semibold px-4 py-2 hover:bg-black/[0.04] dark:hover:bg-white/10 active:scale-95 transition-all">
                  <Plus className="h-4 w-4 mr-1.5" /> Thủ công
               </Button>
-              {isQuiz ? (
-                <button
-                  onClick={() => setShowAutoQuizModal(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-lg shadow-purple-500/25 px-5 py-2 text-xs font-bold active:scale-95 transition-all duration-300"
-                >
-                  <Zap className="h-4 w-4" /> Auto Quiz
-                </button>
-              ) : (
-                <Button variant="brand" size="sm" onClick={() => setShowAiModal(true)} className="rounded-full bg-[#0066cc] hover:bg-[#005bb5] shadow-lg shadow-blue-500/25 px-5 py-2 text-xs font-semibold active:scale-95 transition-all duration-300 ease-spring">
-                   <Settings2 className="h-4 w-4 mr-1.5" /> Auto tạo câu hỏi
-                </Button>
-              )}
+              <Button variant="brand" size="sm" disabled={reordering || groupOrder !== null} onClick={() => setShowAiModal(true)} className="rounded-full bg-[#0066cc] hover:bg-[#005bb5] shadow-lg shadow-blue-500/25 px-5 py-2 text-xs font-semibold active:scale-95 transition-all duration-300 ease-spring">
+                {isQuiz ? <Zap className="h-4 w-4" /> : <Settings2 className="h-4 w-4" />} Nhập bộ câu hỏi
+              </Button>
             </>
           )}
         </div>
       </div>
+
+      {groupOrder && (
+        <section id="question-order-settings" aria-label="Thứ tự nhóm câu hỏi" className="space-y-4 rounded-[2rem] border border-slate-200 bg-white/80 p-4 backdrop-blur-xl dark:border-white/10 dark:bg-[#1d1d1f] sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">Thứ tự nhóm câu hỏi</h3>
+            <Button variant="ghost" size="sm" disabled={reordering} onClick={() => setGroupOrder(availableGroups)}>Thứ tự mặc định</Button>
+          </div>
+          {questions.some((question) => question.type === "section") && <p className="text-sm text-slate-600 dark:text-slate-300">
+            Sắp xếp bên trong từng phần để giữ các câu hỏi cùng đoạn văn.
+          </p>}
+          <ol aria-label="Thứ tự các loại câu hỏi" className="space-y-2">
+            {sortGroups.map((type, index) => <li key={type} className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50 p-2 pl-3 dark:bg-white/5">
+              <span className="text-sm font-semibold">{QUESTION_TYPES[type]} <span className="ml-1 font-normal text-slate-500 dark:text-slate-400">
+                ({questions.filter((question) => question.type === type).length})
+              </span></span>
+              <div className="flex gap-1">
+                <Button variant="outline" size="icon" disabled={reordering || index === 0} aria-label={`Đưa ${QUESTION_TYPES[type]} lên`} onClick={() => moveGroup(index, -1)}>
+                  <ArrowUp className="size-4" aria-hidden />
+                </Button>
+                <Button variant="outline" size="icon" disabled={reordering || index === sortGroups.length - 1} aria-label={`Đưa ${QUESTION_TYPES[type]} xuống`} onClick={() => moveGroup(index, 1)}>
+                  <ArrowDown className="size-4" aria-hidden />
+                </Button>
+              </div>
+            </li>)}
+          </ol>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-slate-600 dark:text-slate-300">{hasNewOrder ? "Đang xem trước thứ tự mới." : "Các câu đã theo thứ tự này."}</p>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" disabled={reordering} onClick={() => setGroupOrder(null)}>Hủy</Button>
+              <Button variant="brand" size="sm" loading={reordering} disabled={!hasNewOrder} onClick={() => void persistOrder(groupedQuestions)}>Lưu thứ tự</Button>
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="space-y-4">
         {questions.length === 0 ? (
@@ -238,32 +343,19 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
             </div>
             <p className="text-base font-bold text-slate-800 dark:text-slate-200">Chưa có câu hỏi nào</p>
             <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400 mb-6 max-w-sm">
-              {isQuiz
-                ? "Bóc tách tự động và import đáp án A, B, C, D cho câu hỏi Quiz trắc nghiệm."
-                : "Bóc tách tự động và import đáp án cho câu hỏi trắc nghiệm, đúng/sai, trả lời ngắn."}
+              {isQuiz ? "Nhập câu hỏi trắc nghiệm và đáp án từ JSON." : "Nhập cả bộ đề cùng đáp án và lời giải từ JSON."}
             </p>
             <div className="flex items-center gap-3">
-              {isQuiz ? (
-                <button
-                  onClick={() => setShowAutoQuizModal(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-lg shadow-purple-500/25 px-6 py-2.5 text-xs font-bold active:scale-95 transition-all duration-300"
-                >
-                  <Zap className="h-4 w-4" /> Auto Quiz
-                </button>
-              ) : (
-                <Button variant="brand" onClick={() => setShowAiModal(true)} className="rounded-full bg-[#0066cc] hover:bg-[#005bb5] shadow-lg shadow-blue-500/25 px-6 py-2.5 text-xs font-semibold active:scale-95 transition-all">
-                  Auto tạo câu hỏi
-                </Button>
-              )}
+                <Button variant="brand" onClick={() => setShowAiModal(true)} className="rounded-full bg-[#0066cc] hover:bg-[#005bb5] shadow-lg shadow-blue-500/25 px-6 py-2.5 text-xs font-semibold active:scale-95 transition-all">Nhập bộ câu hỏi</Button>
             </div>
           </div>
         ) : (
-          questions.map((q) => (
+          groupedQuestions.map((q, index) => (
             <div 
               key={q.id} 
               className={`flex items-start p-5 sm:p-6 transition-all duration-300 ease-spring rounded-[2.25rem] border backdrop-blur-2xl ${q.type === 'section' ? 'border-indigo-500/30 bg-indigo-50/70 dark:bg-indigo-950/20' : 'border-white/80 dark:border-white/10 bg-white/80 dark:bg-[#18181b]/80 shadow-[0_8px_30px_rgba(0,0,0,0.03)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.4)]'} hover:shadow-md hover:border-blue-500/30 ${isSelectionMode ? 'cursor-pointer' : 'cursor-move'} ${selectedIds.has(q.id) ? 'ring-2 ring-indigo-500' : ''}`}
-              draggable={!isSelectionMode}
-              onDragStart={(e) => { if(!isSelectionMode) setDraggedId(q.id); else e.preventDefault(); }}
+              draggable={!isSelectionMode && !groupOrder && !reordering}
+              onDragStart={(e) => { if (!isSelectionMode && !groupOrder && !reordering) setDraggedId(q.id); else e.preventDefault(); }}
               onDragOver={handleDragOver}
               onDragEnd={handleDragEnd}
               onDrop={() => handleDrop(q.id)}
@@ -279,23 +371,25 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
                 </div>
               )}
               
-              <div className="flex-1 min-w-0 pr-4">
+              <QuestionBodyOnScreen defer={questions.length > 24 && index >= 4} excerpt={q.content || ""}>
                 <div className="flex items-center gap-2 mb-2 flex-wrap">
                   {q.type !== 'section' && (
                     <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-blue-500/10 text-[#0066cc] dark:text-blue-300 border border-blue-500/20">
-                      Câu {questions.filter(x => x.type !== 'section').findIndex(x => x.id === q.id) + 1}
+                      Câu {questionNumbers.get(q.id)}
                     </span>
                   )}
                   {q.type === 'section' && <Badge variant="default">Đoạn văn / Ghi chú</Badge>}
                   {q.type === 'essay' && <Badge variant="warning">Tự luận</Badge>}
                   {q.type === 'true_false' && <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20">Đúng/Sai</span>}
                   {q.type === 'short_answer' && <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-500/10 text-purple-600 dark:text-purple-300 border border-purple-500/20">Trả lời ngắn</span>}
-                  {q.points > 0 && <span className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">{q.points} điểm</span>}
+                  {q.points > 0 && <span className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">
+                    {Number(q.points).toLocaleString("vi-VN", { maximumFractionDigits: 2 })} điểm
+                  </span>}
                 </div>
                 
                 <div className="text-base font-bold text-slate-900 dark:text-slate-100 leading-relaxed max-w-full break-words overflow-hidden"><MathText text={q.content || ""} /></div>
 
-                {(q.imageUrl || q.image_url) && <img src={q.imageUrl || q.image_url} alt="img" className="mt-3 max-w-xs rounded-2xl border border-slate-200 dark:border-white/10 shadow-sm" />}
+                {(q.imageUrl || q.image_url) && <img src={q.imageUrl || q.image_url} alt="Ảnh câu hỏi" className="mt-3 w-auto max-w-full rounded-2xl border border-slate-200 dark:border-white/10 shadow-sm sm:max-w-xs" />}
 
                 {q.type === "mcq" && q.choices && (
                   <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-2 text-xs sm:text-sm">
@@ -336,15 +430,22 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
                     </span>
                   </div>
                 )}
-              </div>
+                {(q.importMetadata?.explanation || q.importMetadata?.source) && (
+                  <details className="mt-3 text-sm text-slate-600 dark:text-slate-300" onClick={(event) => event.stopPropagation()}>
+                    <summary className="w-fit cursor-pointer font-semibold">Lời giải và nguồn</summary>
+                    {q.importMetadata.explanation && <div className="mt-2"><MathText text={q.importMetadata.explanation} /></div>}
+                    {q.importMetadata.source && <p className="mt-2 break-words text-xs">Nguồn · {q.importMetadata.source}</p>}
+                  </details>
+                )}
+              </QuestionBodyOnScreen>
               
               <div className="flex flex-col gap-2 shrink-0">
                  {!isSelectionMode && (
                    <>
-                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-slate-400 dark:text-slate-500 hover:text-[#0066cc] dark:hover:text-blue-400 hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 transition-all" onClick={(e) => { e.stopPropagation(); setEditingQuestion(q); setShowEditorModal(true); }}>
+                     <Button variant="ghost" size="icon" disabled={reordering || groupOrder !== null} className="h-8 w-8 rounded-full text-slate-400 dark:text-slate-500 hover:text-[#0066cc] dark:hover:text-blue-400 hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 transition-all" onClick={(e) => { e.stopPropagation(); setEditingQuestion(q); setShowEditorModal(true); }}>
                         <Edit2 className="h-4 w-4" />
                      </Button>
-                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all" onClick={(e) => { e.stopPropagation(); handleDelete(q.id); }}>
+                     <Button variant="ghost" size="icon" disabled={reordering || groupOrder !== null} className="h-8 w-8 rounded-full text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all" onClick={(e) => { e.stopPropagation(); handleDelete(q.id); }}>
                         <Trash2 className="h-4 w-4" />
                      </Button>
                    </>
@@ -355,22 +456,20 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
         )}
       </div>
 
-      <AiGeneratorModal 
-        assignmentId={assignmentId} 
-        isOpen={showAiModal} 
-        onClose={() => setShowAiModal(false)}
-        onSuccess={refreshQuestions}
-      />
-      
-      {showAutoQuizModal && (
+      {isQuiz ? (
         <AutoQuizImportModal
           assignmentId={assignmentId}
-          isOpen={showAutoQuizModal}
-          onClose={() => setShowAutoQuizModal(false)}
-          onSuccess={async () => {
-            await refreshQuestions();
-            broadcastQuestionsUpdate(assignmentId);
-          }}
+          isOpen={showAiModal}
+          onClose={() => setShowAiModal(false)}
+          onSuccess={handleAutoSave}
+        />
+      ) : (
+        <AiGeneratorModal
+          assignmentId={assignmentId}
+          isOpen={showAiModal}
+          isQuiz={false}
+          onClose={() => setShowAiModal(false)}
+          onSuccess={handleAutoSave}
         />
       )}
 

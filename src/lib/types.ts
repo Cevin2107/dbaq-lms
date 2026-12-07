@@ -37,7 +37,7 @@ export interface Assignment {
 export interface SubQuestion {
   id: string;
   content: string;
-  answerKey: "true" | "false" | string;
+  answerKey?: string;
   order: number;
 }
 
@@ -52,6 +52,14 @@ export interface Question {
   points: number;
   imageUrl?: string;
   subQuestions?: SubQuestion[];
+  importMetadata?: {
+    external_id: string;
+    explanation: string | null;
+    source: string | null;
+    requires_image: boolean;
+    needs_review: boolean;
+    reviewed: boolean;
+  };
 }
 
 export interface SubmissionSummary {

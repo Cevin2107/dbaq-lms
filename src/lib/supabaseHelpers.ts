@@ -183,22 +183,32 @@ export async function fetchAssignmentByIdAdmin(id: string): Promise<Assignment |
   };
 }
 
-export async function fetchQuestions(
-  assignmentId: string,
-  options: { includeAnswerKey?: boolean } = {}
-): Promise<Question[]> {
-  const supabase = getSupabaseClient();
-  const includeAnswerKey = Boolean(options.includeAnswerKey);
-  const { data, error } = await supabase
-    .from("questions")
-    .select("*")
-    .eq("assignment_id", assignmentId)
-    .order("order", { ascending: true });
+export function fetchQuestions(assignmentId: string): Promise<Question[]> {
+  return readQuestions(assignmentId, false);
+}
 
-  if (error) {
-    console.error("Error fetching questions:", error);
-    return [];
-  }
+// Call only after checking admin authorization. Draft questions are invisible to the public client.
+export function fetchQuestionsAdmin(assignmentId: string, signal?: AbortSignal): Promise<Question[]> {
+  return readQuestions(assignmentId, true, signal);
+}
+
+async function readQuestions(
+  assignmentId: string,
+  admin: boolean,
+  signal?: AbortSignal
+): Promise<Question[]> {
+  const table = getSupabaseAdmin().from("questions");
+  const query = admin
+    ? table.select("*, question_import_metadata(external_id, explanation, source, requires_image, needs_review, reviewed)")
+    : table.select("id, assignment_id, order, type, content, choices, points, image_url, sub_questions, assignments!inner(is_hidden)")
+        .eq("assignments.is_hidden", false);
+  const ordered = query
+    .eq("assignment_id", assignmentId)
+    .order("order", { ascending: true })
+    .order("id", { ascending: true });
+  const { data, error } = await (signal ? ordered.abortSignal(signal) : ordered);
+
+  if (error) throw error;
 
   return (data || []).map((row) => ({
     id: row.id,
@@ -207,11 +217,17 @@ export async function fetchQuestions(
     type: row.type,
     content: row.content,
     choices: row.choices,
-    ...(includeAnswerKey ? { answerKey: row.answer_key } : {}),
+    ...(admin ? { answerKey: row.answer_key, importMetadata: row.question_import_metadata ?? undefined } : {}),
     points: row.points,
     imageUrl: row.image_url,
-    subQuestions: row.sub_questions || undefined,
+    subQuestions: admin ? row.sub_questions || undefined : publicSubQuestions(row.sub_questions),
   }));
+}
+
+export function publicSubQuestions(value: unknown): Question["subQuestions"] {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item) => item && typeof item === "object")
+    .map(({ id, content, order }) => ({ id, content, order }));
 }
 
 export async function createAssignment(assignment: {

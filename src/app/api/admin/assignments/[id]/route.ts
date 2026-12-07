@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 import { checkAdminAuth } from "@/lib/adminAuth";
 import {
   fetchAssignmentByIdAdmin,
-  fetchQuestions,
+  fetchQuestionsAdmin,
   deleteAssignment,
   updateAssignment,
 } from "@/lib/supabaseHelpers";
@@ -21,7 +21,7 @@ export async function GET(
   try {
     const { id } = await params;
     const assignment = await fetchAssignmentByIdAdmin(id);
-    const questions = await fetchQuestions(id, { includeAnswerKey: true });
+    const questions = await fetchQuestionsAdmin(id);
     
     return NextResponse.json({
       assignment: assignment ? {

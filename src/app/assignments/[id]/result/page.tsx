@@ -5,7 +5,7 @@ import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { ResultQuestionsAccordion } from "@/features/assignments/components/ResultQuestionsAccordion";
 import { MathText } from "@/components/MathText";
 import { Footer } from "@/components/Footer";
-import { parseAssignmentType, parseQuizConfig } from "@/lib/supabaseHelpers";
+import { parseAssignmentType, parseQuizConfig, publicSubQuestions } from "@/lib/supabaseHelpers";
 import { isAssignmentClosed } from "@/features/assignments/assignmentStatus";
 import { formatDuration } from "@/lib/sessionTime";
 import { 
@@ -118,6 +118,15 @@ export default async function ResultPage({
   });
   const waitingForGrade = submission.status === "pending";
   const isScoreHidden = Boolean(assignment.hide_score) || waitingForGrade;
+  const explanations = new Map<string, string>();
+  if (!isScoreHidden && questions?.length) {
+    const { data, error } = await supabase.from("question_import_metadata")
+      .select("question_id, explanation").in("question_id", questions.map((question: { id: string }) => question.id));
+    if (error) console.error("Unable to load question explanations:", error);
+    for (const row of data ?? []) {
+      if (row.explanation) explanations.set(row.question_id, row.explanation);
+    }
+  }
   const durationSeconds = submission.duration_seconds || 0;
 
   // Thống kê câu hỏi
@@ -423,8 +432,12 @@ export default async function ResultPage({
             </div>
 
             <ResultQuestionsAccordion 
-              questions={questions || []}
-              answers={answers || []}
+              questions={(questions || []).map((question: any) => isScoreHidden ? {
+                ...question, answer_key: undefined, sub_questions: publicSubQuestions(question.sub_questions),
+              } : { ...question, explanation: explanations.get(question.id) })}
+              answers={isScoreHidden ? (answers || []).map((answer: any) => ({
+                ...answer, is_correct: null, points_awarded: null,
+              })) : answers || []}
               isScoreHidden={isScoreHidden}
             />
           </section>

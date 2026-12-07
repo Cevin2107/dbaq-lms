@@ -65,7 +65,6 @@ export default function NewAssignmentPage() {
       durationMinutes: parseInt(formData.get("durationMinutes") as string) || undefined,
       totalScore: parseFloat(formData.get("totalScore") as string) || 10,
       hideScore,
-      isHidden: true,
     };
 
     try {
@@ -262,7 +261,7 @@ export default function NewAssignmentPage() {
 
         </div>
 
-        <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">Bài được lưu ở trạng thái ẩn. Bạn sẽ chọn học sinh ở bước Giao bài.</p>
+        <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">Bài hiển thị sau khi lưu. Chọn học sinh nhận bài ở bước Giao bài.</p>
 
         <div className="flex items-center justify-end gap-3 p-4 border-t border-black/10 dark:border-white/10 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl shadow-lg md:static md:shadow-none md:border-0 md:bg-transparent md:p-0">
            <Link href="/admin/assignments">

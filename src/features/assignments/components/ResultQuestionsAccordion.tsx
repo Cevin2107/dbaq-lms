@@ -834,6 +834,18 @@ export function ResultQuestionsAccordion({
                         )}
                       </div>
                     )}
+                    {q.type === "essay" && q.answer_key && q.answer_key !== q.explanation && (
+                      <div className="mt-3 rounded-2xl bg-slate-50 p-4 text-sm dark:bg-white/5">
+                        <p className="mb-1 font-semibold">Đáp án / hướng dẫn giải</p>
+                        <MathText text={q.answer_key} />
+                      </div>
+                    )}
+                    {q.explanation && (
+                      <div className="mt-3 rounded-2xl bg-slate-50 p-4 text-sm dark:bg-white/5">
+                        <p className="mb-1 font-semibold">Lời giải</p>
+                        <MathText text={q.explanation} />
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

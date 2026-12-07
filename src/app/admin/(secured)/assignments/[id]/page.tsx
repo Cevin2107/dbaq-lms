@@ -1,6 +1,6 @@
 import { checkAdminAuth } from "@/lib/adminAuth";
 import { redirect, notFound } from "next/navigation";
-import { fetchAssignmentByIdAdmin, fetchQuestions } from "@/lib/supabaseHelpers";
+import { fetchAssignmentByIdAdmin, fetchQuestionsAdmin } from "@/lib/supabaseHelpers";
 import { AssignmentDetailTabs } from "@/features/admin/components/AssignmentDetailTabs";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export default async function AssignmentDetailPageServer({ params }: { params: P
 
   const [assignment, questions] = await Promise.all([
     fetchAssignmentByIdAdmin(assignmentId),
-    fetchQuestions(assignmentId, { includeAnswerKey: true }),
+    fetchQuestionsAdmin(assignmentId),
   ]);
 
   if (!assignment) {

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminAuth } from "@/lib/adminAuth";
-import { createClient } from "@supabase/supabase-js";
-import { rebalanceQuestionPoints } from "@/lib/supabaseHelpers";
+import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
+
+const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const isIdList = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0
+  && value.every((id) => typeof id === "string" && uuid.test(id));
 
 export async function POST(req: NextRequest) {
   const isAuth = await checkAdminAuth();
@@ -10,35 +13,25 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await req.json();
-    const assignmentId = body?.assignmentId as string | undefined;
-    const orderedIds = body?.orderedIds as string[] | undefined;
+    const body = await req.json().catch(() => null);
+    const { assignmentId, orderedIds, expectedIds } = body ?? {};
 
-    if (!assignmentId || !Array.isArray(orderedIds) || orderedIds.length === 0) {
-      return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+    if (typeof assignmentId !== "string" || !uuid.test(assignmentId) || !isIdList(orderedIds)
+        || new Set(orderedIds).size !== orderedIds.length || (expectedIds != null && !isIdList(expectedIds))) {
+      return NextResponse.json({ error: "Thứ tự câu hỏi không hợp lệ." }, { status: 400 });
     }
 
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
-
-    for (let index = 0; index < orderedIds.length; index++) {
-      const id = orderedIds[index];
-      const { error } = await supabase
-        .from("questions")
-        .update({ order: index + 1 })
-        .eq("id", id)
-        .eq("assignment_id", assignmentId);
-
-      if (error) throw error;
-    }
-
-    await rebalanceQuestionPoints(assignmentId);
+    const { data, error } = await createSupabaseAdmin().rpc("reorder_questions", {
+      p_assignment: assignmentId, p_ordered_ids: orderedIds, p_expected_ids: expectedIds ?? null,
+    });
+    if (error) throw error;
+    if (data === "missing") return NextResponse.json({ error: "Bài tập không còn tồn tại." }, { status: 404 });
+    if (data === "conflict") return NextResponse.json({ error: "Bộ câu hỏi vừa thay đổi. Danh sách đã được tải lại để bạn kiểm tra." }, { status: 409 });
+    if (data !== "saved") throw new Error("Missing question reorder result");
 
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("Error reordering questions:", error);
-    return NextResponse.json({ error: "Failed to reorder questions" }, { status: 500 });
+    return NextResponse.json({ error: "Chưa lưu được thứ tự câu hỏi. Hãy thử lại." }, { status: 500 });
   }
 }

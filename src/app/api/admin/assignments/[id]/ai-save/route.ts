@@ -2,9 +2,61 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 import { checkAdminAuth } from "@/lib/adminAuth";
-import { createQuestion } from "@/lib/supabaseHelpers";
+import { createQuestion, fetchQuestionsAdmin } from "@/lib/supabaseHelpers";
 import { broadcastQuestionsUpdate } from "@/lib/broadcastQuestions";
 import { createClient } from "@supabase/supabase-js";
+import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { getQuestionProblems, LETTERS, MAX_JSON_SIZE, parseQuestionEnvelope } from "@/features/admin/question-import/schema";
+
+async function saveQuestionImport(assignmentId: string, body: Record<string, unknown>) {
+  if (typeof body.batchId !== "string" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(body.batchId)) {
+    return NextResponse.json({ error: "Thiếu mã lượt nhập bộ đề." }, { status: 400 });
+  }
+  let questions;
+  try {
+    questions = parseQuestionEnvelope(body);
+  } catch (error) {
+    return NextResponse.json({ error: (error as Error).message }, { status: 400 });
+  }
+  const errors = questions.flatMap((question) => {
+    const problems = getQuestionProblems(question);
+    return problems.length ? [{ number: question.number, messages: problems.map((problem) => problem.message) }] : [];
+  });
+  if (errors.length) return NextResponse.json({ error: "Bộ đề còn câu cần kiểm tra.", details: errors }, { status: 422 });
+
+  const { data, error } = await createSupabaseAdmin().rpc("import_question_set", {
+    p_assignment: assignmentId,
+    p_batch: body.batchId,
+    p_questions: questions.map((question) => ({
+      type: question.type,
+      content: question.question,
+      choices: question.type === "mcq" ? LETTERS.map((letter) => question.options[letter]) : null,
+      answer_key: question.type === "mcq" ? question.correctAnswer : question.answerKey || null,
+      sub_questions: question.type === "true_false"
+        ? question.subQuestions.map((sub, index) => ({ ...sub, id: String(index + 1), order: index + 1 })) : null,
+      image_url: question.imageUrl || null,
+      external_id: question.externalId,
+      explanation: question.explanation || null,
+      source: question.source || null,
+      requires_image: question.requiresImage,
+      needs_review: question.needsReview,
+      reviewed: question.reviewed,
+    })),
+  });
+  if (error) throw error;
+  if (data?.status === "missing") return NextResponse.json({ error: "Bài tập không còn tồn tại." }, { status: 404 });
+  if (data?.status === "conflict") return NextResponse.json({ error: "Lượt nhập đã được lưu với nội dung khác." }, { status: 409 });
+  if (data?.status === "quiz_type") return NextResponse.json({ error: "Quiz chỉ hỗ trợ trắc nghiệm A–D." }, { status: 422 });
+  if (data?.status !== "saved" || data.count !== questions.length) throw new Error("Missing question import receipt");
+  if (!data.replayed) void broadcastQuestionsUpdate(assignmentId);
+  // A failed read after commit must never turn a confirmed import into a save error.
+  const snapshot = await fetchQuestionsAdmin(assignmentId, AbortSignal.timeout(1800)).catch((readError) => {
+    console.error("Unable to read saved question list after import:", readError);
+    return undefined;
+  });
+  const questionList = snapshot && Buffer.byteLength(JSON.stringify(snapshot)) <= MAX_JSON_SIZE ? snapshot : undefined;
+  return NextResponse.json({ ok: true, count: data.count, questions: questionList });
+}
 
 type AiQuestion = {
   type?: "mcq" | "true_false" | "short_answer" | "essay";
@@ -54,7 +106,19 @@ export async function POST(
 
   try {
     const { id: assignmentId } = await params;
-    const body = await req.json();
+    const raw = await req.text();
+    if (Buffer.byteLength(raw, "utf8") > MAX_JSON_SIZE * 2) {
+      return NextResponse.json({ error: "Bộ đề vượt quá kích thước cho phép." }, { status: 413 });
+    }
+    let body;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return NextResponse.json({ error: "JSON sai cú pháp." }, { status: 400 });
+    }
+    if (body && Object.prototype.hasOwnProperty.call(body, "schema_version")) {
+      return await saveQuestionImport(assignmentId, body);
+    }
     const aiQuestions = (body?.aiQuestions || []) as AiQuestion[];
 
     if (!Array.isArray(aiQuestions) || aiQuestions.length === 0) {

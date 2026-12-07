@@ -35,7 +35,7 @@ export default async function AssignmentPage({ params }: {
   const assignment = await fetchAssignmentById(id);
   if (!assignment) return notFound();
 
-  const questions = await fetchQuestions(assignment.id, { includeAnswerKey: true });
+  const questions = await fetchQuestions(assignment.id);
   const studentName = user?.user_metadata?.full_name || 'Học sinh';
 
   if (assignment.type === "QUIZ") {

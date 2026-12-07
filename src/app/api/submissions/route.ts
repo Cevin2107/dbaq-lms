@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+function normalizeShortAnswer(value: string) {
+  const answer = value.trim().toLowerCase();
+  return /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(answer) ? answer.replace(",", ".") : answer;
+}
+
 function getSessionMeta(draftAnswers: unknown) {
   if (!draftAnswers || typeof draftAnswers !== "object") {
     return { activeSince: null as string | null, activeDurationSeconds: 0 };
@@ -141,7 +146,7 @@ export async function POST(req: Request) {
 
       // Chấm điểm trả lời ngắn (không phân biệt hoa/thường, trim khoảng trắng)
       if (q.type === "short_answer" && q.answer_key) {
-        isCorrect = (studentAnswer || "").trim().toLowerCase() === q.answer_key.trim().toLowerCase();
+        isCorrect = normalizeShortAnswer(studentAnswer) === normalizeShortAnswer(q.answer_key);
         pointsAwarded = isCorrect ? Number(q.points || 1) : 0;
       }
 

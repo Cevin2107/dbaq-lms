@@ -1,0 +1,59 @@
+{
+  "schema_version": "dbaq-lms-v1",
+  "total_questions": 3,
+  "aiQuestions": [
+    {
+      "source": "Bộ đề thử Auto tạo câu hỏi",
+      "requires_image": false,
+      "needs_review": true,
+      "id": "Q001",
+      "type": "mcq",
+      "question": "Mỗi hộp có 4 bút. 3 hộp có bao nhiêu bút?",
+      "options": {
+        "A": "7",
+        "B": "12",
+        "C": "16",
+        "D": "20"
+      },
+      "correct_answer": null,
+      "explanation": "\\(4\\cdot3=12\\), chọn B."
+    },
+    {
+      "source": "Bộ đề thử Auto tạo câu hỏi",
+      "requires_image": true,
+      "needs_review": false,
+      "id": "Q002",
+      "type": "short_answer",
+      "question": "Theo sơ đồ hình chữ nhật cho riêng, hãy ghi chiều rộng (cm).",
+      "answer_key": "4",
+      "explanation": "Chiều rộng được đánh dấu 4 cm."
+    },
+    {
+      "source": "Bộ đề thử Auto tạo câu hỏi",
+      "requires_image": false,
+      "needs_review": false,
+      "id": "Q003",
+      "type": "short_answer",
+      "question": "Tính số lớn nhất từ bảng.",
+      "table": {
+        "headers": [
+          "Mẫu",
+          "Giá trị"
+        ],
+        "rows": [
+          [
+            "A",
+            4,
+            9
+          ],
+          [
+            "B",
+            6
+          ]
+        ]
+      },
+      "answer_key": "6",
+      "explanation": "Ca thử: sửa dòng A thành hai ô A và 4 trước khi xác nhận."
+    }
+  ]
+}

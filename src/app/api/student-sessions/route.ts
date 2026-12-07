@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { createQuizSessionProof, quizSessionProofCookie } from "@/lib/quizSessionProof";
+import { parseAssignmentType } from "@/lib/supabaseHelpers";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -90,7 +92,7 @@ export async function POST(req: Request) {
     // Lấy thông tin assignment để tính deadline
     const { data: assignment, error: assignmentError } = await supabase
       .from("assignments")
-      .select("duration_minutes, due_at, is_hidden")
+      .select("*")
       .eq("id", assignmentId)
       .maybeSingle();
     if (assignmentError) throw assignmentError;
@@ -137,7 +139,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Failed to create session" }, { status: 500 });
     }
 
-    return NextResponse.json({ sessionId: session.id });
+    const response = NextResponse.json({ sessionId: session.id });
+    if (parseAssignmentType(assignment) === "QUIZ") {
+      response.cookies.set(quizSessionProofCookie, createQuizSessionProof(session.id), {
+        httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production",
+        maxAge: 7 * 24 * 60 * 60, path: `/api/student-sessions/${session.id}/quiz-feedback`,
+      });
+    }
+    return response;
   } catch (err) {
     console.error("Error creating session:", err);
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
