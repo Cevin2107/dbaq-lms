@@ -28,6 +28,7 @@ import { addSession } from "@/features/admin/schedule/lib/teachingService";
 import { addStudent } from "@/features/admin/schedule/lib/studentService";
 import { supabase } from "@/features/admin/schedule/lib/supabase";
 import { CreateAssignmentModal } from "@/features/admin/components/CreateAssignmentModal";
+import { CalendarMonthReminder } from "@/features/admin/schedule/components/CalendarMonthReminder";
 
 interface StudentOverview {
   id: string;
@@ -388,6 +389,7 @@ export default function AdminDashboardPage() {
           <Button variant="outline" onClick={handleRefresh} disabled={isLoadingStats} loading={isRefreshing}><RefreshCw className="size-4" /> Làm mới</Button>
           <Button variant="brand" onClick={() => setShowCreateAssignmentModal(true)}><Plus className="size-4" /> Tạo bài tập</Button>
         </>} />
+      {summary.totalWeeklyShifts > 0 && <CalendarMonthReminder />}
       {statsError && (
         <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
           {statsData ? "Số liệu mới chưa tải được. Đang hiển thị dữ liệu lần tải trước." : "Chưa tải được số liệu tổng quan."} Bấm Làm mới để thử lại.

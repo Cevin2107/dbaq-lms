@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { calendar_v3 } from "googleapis";
+import { getVietnamCalendarMonth, vietnamOffset, type CalendarMonth } from "./vietnamCalendar";
 
-const vietnamOffset = 7 * 60 * 60 * 1000;
+export { getVietnamCalendarMonth } from "./vietnamCalendar";
 
 // Setup Google auth
 const getCalendarClient = async () => {
@@ -107,13 +108,6 @@ export function getFirstWeekdayDateTimeInMonth(
   const untilStr = recurrenceDate(new Date(Date.UTC(targetYear, targetMonth, 1) - vietnamOffset - 1000));
 
   return { startDateTime, endDateTime: startDateTime, untilStr };
-}
-
-type CalendarMonth = { year: number; month: number };
-
-export function getVietnamCalendarMonth(date = new Date()): CalendarMonth {
-  const local = new Date(date.getTime() + vietnamOffset);
-  return { year: local.getUTCFullYear(), month: local.getUTCMonth() + 1 };
 }
 
 function recurrenceDate(date: Date) {

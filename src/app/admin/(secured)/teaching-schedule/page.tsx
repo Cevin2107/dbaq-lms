@@ -23,7 +23,9 @@ import { PanelLoading } from "@/components/ui/PanelLoading";
 import clsx from "clsx";
 
 import { RegistrationCalendar } from "@/features/admin/schedule/components/RegistrationCalendar";
+import { syncCurrentCalendarMonth } from "@/features/admin/schedule/lib/calendarMonthSync";
 import { DAYS, type Shift, type AvailableSchedule, type StudentRegistration, type StudentLimit, type RegistrationMove } from "@/features/admin/schedule/lib/registrationTypes";
+import { getVietnamCalendarMonth } from "@/lib/vietnamCalendar";
 
 const WORKSPACES = [
   { id: "calendar", label: "Lịch tuần", icon: Calendar },
@@ -392,8 +394,7 @@ export default function TeachingSchedulePage() {
   };
 
   const handleApplyCurrentMonth = async () => {
-    const currentMonthNumber = new Date().getMonth() + 1;
-    const currentYearNumber = new Date().getFullYear();
+    const { month: currentMonthNumber, year: currentYearNumber } = getVietnamCalendarMonth();
     const confirmed = window.confirm(
       `Áp dụng toàn bộ lịch đăng ký hiện tại sang Google Calendar cho Tháng ${currentMonthNumber}/${currentYearNumber}?\n\n` +
       `Toàn bộ các ca đã đăng ký của học sinh sẽ được đồng bộ lên Google Calendar lặp lại hàng tuần cho đến hết ngày cuối cùng của Tháng ${currentMonthNumber}.`
@@ -402,18 +403,11 @@ export default function TeachingSchedulePage() {
 
     setApplyingMonth(true);
     try {
-      const res = await fetch("/api/admin/schedule-registrations/apply-month", {
-        method: "POST",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        showMessage(data.failed > 0 ? "error" : "success", data.message || `Đã áp dụng lịch sang Google Calendar Tháng ${currentMonthNumber}!`);
-        void fetchData(false);
-      } else {
-        showMessage("error", data.error || "Không thể áp dụng lịch cho tháng này.");
-      }
-    } catch {
-      showMessage("error", "Lỗi kết nối khi đồng bộ Google Calendar.");
+      const result = await syncCurrentCalendarMonth();
+      showMessage(result.failed ? "error" : "success", result.message);
+      void fetchData(false);
+    } catch (error) {
+      showMessage("error", error instanceof Error ? error.message : "Không thể đồng bộ lịch cho tháng này.");
     } finally {
       setApplyingMonth(false);
     }
