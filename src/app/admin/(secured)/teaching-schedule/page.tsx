@@ -407,8 +407,8 @@ export default function TeachingSchedulePage() {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        showMessage("success", data.message || `Đã áp dụng lịch sang Google Calendar Tháng ${currentMonthNumber}!`);
-        fetchData();
+        showMessage(data.failed > 0 ? "error" : "success", data.message || `Đã áp dụng lịch sang Google Calendar Tháng ${currentMonthNumber}!`);
+        void fetchData(false);
       } else {
         showMessage("error", data.error || "Không thể áp dụng lịch cho tháng này.");
       }
