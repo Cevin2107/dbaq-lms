@@ -126,7 +126,7 @@ begin
   if p_session_id is not null then
     update public.student_sessions
     set status = 'submitted', submission_id = saved_id, last_activity_at = p_submitted_at,
-      draft_answers = jsonb_set(coalesce(draft_answers, '{}'::jsonb), '{__sessionMeta}',
+      draft_answers = jsonb_set(coalesce(draft_answers,  '{}'::jsonb), '{__sessionMeta}',
         coalesce(draft_answers -> '__sessionMeta', '{}'::jsonb) ||
           jsonb_build_object('activeSince', null, 'activeDurationSeconds', p_duration))
     where id = p_session_id;
