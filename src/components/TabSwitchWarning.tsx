@@ -3,11 +3,7 @@
 import { useEffect, useState } from "react";
 import { useToast } from "@/components/ui/Toast";
 
-interface TabSwitchWarningProps {
-  sessionId: string | null;
-}
-
-export function TabSwitchWarning({ sessionId }: TabSwitchWarningProps) {
+export function TabSwitchWarning() {
   const [isTabVisible, setIsTabVisible] = useState(true);
   const { addToast } = useToast();
 
@@ -24,17 +20,6 @@ export function TabSwitchWarning({ sessionId }: TabSwitchWarningProps) {
           duration: 4000,
         });
 
-        // Track tab switch in backend
-        if (sessionId) {
-          fetch("/api/student-sessions/activity", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              sessionId,
-              tabSwitched: true
-            }),
-          }).catch(err => console.error("Failed to track tab switch:", err));
-        }
       }
 
       setIsTabVisible(nowVisible);
@@ -42,7 +27,7 @@ export function TabSwitchWarning({ sessionId }: TabSwitchWarningProps) {
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isTabVisible, sessionId, addToast]);
+  }, [isTabVisible, addToast]);
 
   return null;
 }

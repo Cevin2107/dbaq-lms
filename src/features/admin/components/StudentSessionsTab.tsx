@@ -62,6 +62,7 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
       return data.sessions || [];
     },
     staleTime: 5000,
+    refetchInterval: 15_000,
     placeholderData: (previousData) => previousData,
   });
 
@@ -240,7 +241,7 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
             const isSubmitted = !!s.submissions?.id;
             const duration = s.submissions?.id 
               ? Math.round((s.submissions.duration_seconds || s.submissions.durationSeconds || 0) / 60)
-              : Math.round(getSessionDurationSeconds(s) / 60);
+              : Math.round((s.durationSeconds ?? getSessionDurationSeconds(s)) / 60);
 
             // Score color based on value
             const score = s.submissions?.score ?? 0;

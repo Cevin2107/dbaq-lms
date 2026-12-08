@@ -2,28 +2,11 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createQuizSessionProof, quizSessionProofCookie } from "@/lib/quizSessionProof";
 import { parseAssignmentType } from "@/lib/supabaseHelpers";
+import { getSessionDurationSeconds, getSessionPresenceStatus } from "@/lib/sessionTime";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-const ACTIVE_SESSION_TIMEOUT_MS = 45 * 1000;
 
-function getSessionMeta(draftAnswers: unknown) {
-  if (!draftAnswers || typeof draftAnswers !== "object") {
-    return { activeSince: null as string | null, activeDurationSeconds: 0, isGuest: false };
-  }
-
-  const sessionMeta = (draftAnswers as Record<string, unknown>).__sessionMeta;
-  if (!sessionMeta || typeof sessionMeta !== "object") {
-    return { activeSince: null as string | null, activeDurationSeconds: 0, isGuest: false };
-  }
-
-  const meta = sessionMeta as { activeSince?: string | null; activeDurationSeconds?: number | null; isGuest?: boolean };
-  return {
-    activeSince: meta.activeSince ?? null,
-    activeDurationSeconds: Math.max(0, Math.floor(Number(meta.activeDurationSeconds ?? 0))),
-    isGuest: Boolean(meta.isGuest),
-  };
-}
 
 function setSessionMeta(draftAnswers: unknown, activeSince: string | null, activeDurationSeconds: number, isGuest?: boolean) {
   const answers = draftAnswers && typeof draftAnswers === "object" ? { ...(draftAnswers as Record<string, unknown>) } : {};
@@ -159,7 +142,7 @@ export async function PUT(req: Request) {
     const body = await req.json();
     const { sessionId, status } = body;
 
-    if (!sessionId || !status) {
+    if (!sessionId || !["active", "exited", "submitted"].includes(status)) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
@@ -170,7 +153,7 @@ export async function PUT(req: Request) {
     // Lấy trạng thái hiện tại để kiểm tra
     const { data: currentSession, error: sessionError } = await supabase
       .from("student_sessions")
-      .select("status, exit_count, draft_answers, assignment_id, deadline_at")
+      .select("status, exit_count, draft_answers, assignment_id, deadline_at, started_at, last_activity_at")
       .eq("id", sessionId)
       .maybeSingle();
 
@@ -180,6 +163,9 @@ export async function PUT(req: Request) {
     // Không cho phép chuyển trạng thái từ "submitted" sang bất kỳ trạng thái nào khác
     if (currentSession?.status === "submitted") {
       return NextResponse.json({ success: true, skipped: true });
+    }
+    if (currentSession.status === "exited" && status === "exited") {
+      return NextResponse.json({ success: true });
     }
 
     const updateData: {
@@ -194,15 +180,9 @@ export async function PUT(req: Request) {
     };
 
     const now = new Date();
-    const { activeSince, activeDurationSeconds } = getSessionMeta(currentSession?.draft_answers);
-    const activeSinceMs = activeSince ? new Date(activeSince).getTime() : NaN;
-    const shouldAccumulate = currentSession?.status === "active" && Number.isFinite(activeSinceMs);
-    
-    let currentAccumulated = Number(activeDurationSeconds ?? 0);
-    if (shouldAccumulate) {
-      const extraSeconds = Math.max(0, Math.floor((now.getTime() - activeSinceMs) / 1000));
-      currentAccumulated += extraSeconds;
-      updateData.draft_answers = setSessionMeta(currentSession?.draft_answers, null, currentAccumulated);
+    const currentAccumulated = getSessionDurationSeconds(currentSession, now.getTime());
+    if (currentSession.status === "active" && status !== "active") {
+      updateData.draft_answers = setSessionMeta(currentSession.draft_answers, null, currentAccumulated);
     }
 
     // Nếu chuyển từ active → exited, tăng exit_count
@@ -248,11 +228,14 @@ export async function PUT(req: Request) {
     }
 
     // Cập nhật session
-    const { data: updated, error } = await supabase
+    const update = supabase
       .from("student_sessions")
       .update(updateData)
       .eq("id", sessionId)
-      .neq("status", "submitted")
+      .eq("status", currentSession.status);
+    const { data: updated, error } = await (currentSession.last_activity_at
+      ? update.eq("last_activity_at", currentSession.last_activity_at)
+      : update.is("last_activity_at", null))
       .select("id")
       .maybeSingle();
 
@@ -316,6 +299,7 @@ export async function GET(req: Request) {
         submissions:submission_id (
           id,
           score,
+          duration_seconds,
           submitted_at,
           status
         )
@@ -328,53 +312,14 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Failed to fetch sessions" }, { status: 500 });
     }
 
-    const rawSessions = sessions || [];
-
-    // Defensive cleanup: if a student has been inactive for too long,
-    // treat the active session as exited even if beforeunload was missed.
     const now = Date.now();
-    const staleActiveIds = rawSessions
-      .filter((session) => {
-        if (session.status !== "active") return false;
-        if (session.submission_id) return false;
-        const lastAt = new Date(session.last_activity_at || session.started_at || 0).getTime();
-        if (!Number.isFinite(lastAt) || lastAt <= 0) return false;
-        return now - lastAt > ACTIVE_SESSION_TIMEOUT_MS;
-      })
-      .map((session) => session.id);
-
-    if (staleActiveIds.length > 0) {
-      const staleSessions = rawSessions.filter((session) => staleActiveIds.includes(session.id));
-
-      for (const session of staleSessions) {
-        const answers = session.draft_answers || {};
-        const { activeSince, activeDurationSeconds } = getSessionMeta(session.draft_answers);
-          const activeSinceMs = activeSince ? new Date(activeSince).getTime() : NaN;
-        const lastRelevantMs = new Date(session.last_activity_at || session.started_at || 0).getTime();
-        const extraSeconds = Number.isFinite(activeSinceMs) && Number.isFinite(lastRelevantMs)
-          ? Math.max(0, Math.floor((lastRelevantMs - activeSinceMs) / 1000))
-          : 0;
-          const updatedDuration = Math.max(0, Math.floor(Number(activeDurationSeconds ?? 0))) + extraSeconds;
-
-        const nextExitCount = Math.max(0, Number(session.exit_count ?? 0)) + 1;
-
-        await supabase
-          .from("student_sessions")
-          .update({
-            status: "exited",
-            exit_count: nextExitCount,
-            draft_answers: setSessionMeta(session.draft_answers, null, updatedDuration),
-          })
-          .eq("id", session.id)
-          .eq("status", "active");
-
-        session.status = "exited";
-        session.exit_count = nextExitCount;
-        session.draft_answers = setSessionMeta(session.draft_answers, null, updatedDuration);
-      }
-    }
-
-    return NextResponse.json({ sessions: rawSessions });
+    return NextResponse.json({
+      sessions: (sessions ?? []).map((session) => ({
+        ...session,
+        durationSeconds: getSessionDurationSeconds(session, now),
+        status: getSessionPresenceStatus(session, now),
+      })),
+    });
   } catch (err) {
     console.error("Error fetching sessions:", err);
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });

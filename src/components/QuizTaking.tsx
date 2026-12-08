@@ -24,6 +24,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { ExitWorkDialog } from "@/features/assignments/components/ExitWorkDialog";
 import { saveWorkDraft, useExitWork } from "@/features/assignments/hooks/useExitWork";
+import { useExitTracker } from "@/features/assignments/hooks/useExitTracker";
 import { useAssignmentTimer } from "@/features/assignments/hooks/useAssignmentTimer";
 
 interface Props {
@@ -163,6 +164,8 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     if (!sessionId || !draftReady) throw new Error("Quiz session not ready");
     await saveWorkDraft(sessionId, answers);
   } });
+
+  useExitTracker(draftReady ? sessionId : null, submitting || Boolean(exitWork.busy));
 
   // Session registration & Draft restoration
   useEffect(() => {

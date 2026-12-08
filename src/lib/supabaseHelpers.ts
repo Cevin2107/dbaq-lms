@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { broadcastQuestionsUpdate } from "@/lib/broadcastQuestions";
+import { getSessionPresenceStatus } from "@/lib/sessionTime";
 import { Assignment, Question, SubmissionSummary, StudentScheduleItem } from "./types";
 
 const getSupabaseClient = () => {
@@ -873,6 +874,7 @@ export async function fetchAllStudentsStats() {
       assignment_id,
       started_at,
       last_activity_at,
+      deadline_at,
       draft_answers,
       assignments!inner (
         id,
@@ -995,6 +997,7 @@ export async function fetchAllStudentsStats() {
     assignment_id: string;
     started_at: string;
     last_activity_at?: string;
+    deadline_at?: string;
     draft_answers?: Record<string, string>;
     assignments: { id?: string; title?: string; subject?: string; grade?: string };
   };
@@ -1016,7 +1019,7 @@ export async function fetchAllStudentsStats() {
     const draftAnswers = session.draft_answers || {};
     student.inProgress.push({
       sessionId: session.id,
-      status: session.status,
+      status: getSessionPresenceStatus(session) === "active" ? "active" : "exited",
       assignmentId: session.assignment_id,
       assignmentTitle: session.assignments?.title || "N/A",
       subject: session.assignments?.subject || "N/A",

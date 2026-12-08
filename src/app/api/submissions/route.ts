@@ -1,26 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { getSessionDurationSeconds } from "@/lib/sessionTime";
 
 function normalizeShortAnswer(value: string) {
   const answer = value.trim().toLowerCase();
   return /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(answer) ? answer.replace(",", ".") : answer;
-}
-
-function getSessionMeta(draftAnswers: unknown) {
-  if (!draftAnswers || typeof draftAnswers !== "object") {
-    return { activeSince: null as string | null, activeDurationSeconds: 0 };
-  }
-
-  const sessionMeta = (draftAnswers as Record<string, unknown>).__sessionMeta;
-  if (!sessionMeta || typeof sessionMeta !== "object") {
-    return { activeSince: null as string | null, activeDurationSeconds: 0 };
-  }
-
-  const meta = sessionMeta as { activeSince?: string | null; activeDurationSeconds?: number | null };
-  return {
-    activeSince: meta.activeSince ?? null,
-    activeDurationSeconds: Math.max(0, Math.floor(Number(meta.activeDurationSeconds ?? 0))),
-  };
 }
 
 export async function POST(req: Request) {
@@ -40,7 +24,7 @@ export async function POST(req: Request) {
     const { data: session, error: sessionError } = sessionId
       ? await supabase
         .from("student_sessions")
-        .select("status, draft_answers, assignment_id, submission_id")
+        .select("status, draft_answers, assignment_id, submission_id, started_at, last_activity_at, deadline_at")
         .eq("id", sessionId)
         .single()
       : { data: null, error: null };
@@ -58,18 +42,7 @@ export async function POST(req: Request) {
     }
     const answers = { ...session?.draft_answers, ...suppliedAnswers };
 
-    const sessionAccumulated = (() => {
-      if (!session) return null;
-      const { activeSince, activeDurationSeconds } = getSessionMeta(session.draft_answers);
-      const base = Math.max(0, Math.floor(Number(activeDurationSeconds ?? 0)));
-      if (session.status === "active" && activeSince) {
-        const activeSinceMs = new Date(activeSince).getTime();
-        if (Number.isFinite(activeSinceMs)) {
-          return base + Math.max(0, Math.floor((new Date(submittedAt).getTime() - activeSinceMs) / 1000));
-        }
-      }
-      return base;
-    })();
+    const sessionAccumulated = session ? getSessionDurationSeconds(session, Date.parse(submittedAt)) : null;
     const finalDurationSeconds = sessionAccumulated ?? Math.max(0, Math.floor(Number(durationSeconds ?? 0)));
 
     // Lấy câu hỏi để chấm điểm

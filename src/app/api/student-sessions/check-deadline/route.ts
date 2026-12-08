@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { getSessionDurationSeconds } from "@/lib/sessionTime";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -21,7 +22,7 @@ export async function GET(req: Request) {
     // Lấy thông tin session cùng assignment
     const { data: session, error } = await supabase
       .from("student_sessions")
-      .select("started_at, deadline_at, status, assignment_id, draft_answers")
+      .select("started_at, last_activity_at, deadline_at, status, assignment_id, draft_answers")
       .eq("id", sessionId)
       .single();
 
@@ -46,17 +47,7 @@ export async function GET(req: Request) {
       .single();
 
     const now = new Date();
-    const draftAnswers = (session.draft_answers as Record<string, unknown>) || {};
-    const sessionMeta = (draftAnswers.__sessionMeta as { activeSince?: string | null; activeDurationSeconds?: number | null }) || {};
-    const activeSince = sessionMeta.activeSince;
-    const activeDurationSeconds = Math.max(0, Math.floor(Number(sessionMeta.activeDurationSeconds ?? 0)));
-
-    const activeSinceMs = activeSince ? new Date(activeSince).getTime() : NaN;
-    const currentStretch = (session.status === "active" && Number.isFinite(activeSinceMs))
-      ? Math.max(0, Math.floor((now.getTime() - activeSinceMs) / 1000))
-      : 0;
-
-    const totalActiveSeconds = activeDurationSeconds + currentStretch;
+    const totalActiveSeconds = getSessionDurationSeconds(session, now.getTime());
 
     let workRemainingSeconds: number | null = null;
     if (assignment?.duration_minutes) {

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Assignment, Question } from "@/lib/types";
 import { getActualQuestions } from "@/lib/utils";
 import { TabSwitchWarning } from "@/components/TabSwitchWarning";
+import { useExitTracker } from "@/features/assignments/hooks/useExitTracker";
 import { AutoSaveIndicator } from "@/components/AutoSaveIndicator";
 import { Clock, Moon, Sun } from "lucide-react";
 import { createClient } from "@supabase/supabase-js";
@@ -448,50 +449,11 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
     }
   }, [timeUp, draftReady, studentName, handleSubmit, exitWork.busy, waitingForImages]);
 
-  useEffect(() => {
-    if (!sessionId || !studentName) return;
-    let hasExited = false;
-    const handleVC = () => {
-      if (document.hidden && !hasSubmitted && !hasExited) {
-        fetch("/api/student-sessions", { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId, status: "exited" }) }).catch(e => e);
-        hasExited = true;
-      } else if (!document.hidden && hasExited && !hasSubmitted) {
-        fetch("/api/student-sessions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId, status: "active" }) }).catch(e => e);
-        hasExited = false;
-      }
-    };
-    const handleBU = () => {
-      if (!hasSubmitted) fetch("/api/student-sessions", { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId, status: "exited" }) }).catch(e=>e);
-    };
-    document.addEventListener("visibilitychange", handleVC);
-    window.addEventListener("beforeunload", handleBU);
-    return () => { document.removeEventListener("visibilitychange", handleVC); window.removeEventListener("beforeunload", handleBU); };
-  }, [sessionId, studentName, hasSubmitted]);
-
-  useEffect(() => {
-    if (!sessionId || !studentName || hasSubmitted) return;
-
-    const tick = () => {
-      if (document.hidden) return;
-      fetch("/api/student-sessions/activity", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId }),
-      }).catch((e) => e);
-    };
-
-    // Send one heartbeat immediately and continue periodically while visible.
-    tick();
-    const timer = window.setInterval(tick, 15000);
-    return () => window.clearInterval(timer);
-  }, [sessionId, studentName, hasSubmitted]);
+  useExitTracker(draftReady ? sessionId : null, submitting || hasSubmitted || Boolean(exitWork.busy));
 
   const setChoice = useCallback((questionId: string, value: string) => {
     setAnswers(prev => ({ ...prev, [questionId]: value }));
-    if (sessionId) {
-      fetch("/api/student-sessions/activity", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId }) }).catch(e=>e);
-    }
-  }, [sessionId]);
+  }, []);
 
   const handleSetEssayImageUploading = useCallback((qid: string, isUploading: boolean) => {
     if (isUploading) activeImageUploads.current.add(qid);
@@ -533,7 +495,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
         </div>
       )}
 
-      <TabSwitchWarning sessionId={sessionId} />
+      <TabSwitchWarning />
       <AutoSaveIndicator lastSaveTime={lastSaveTime} isSaving={isSaving} isOnline={isOnline} />
       
       {/* Top Navigation */}

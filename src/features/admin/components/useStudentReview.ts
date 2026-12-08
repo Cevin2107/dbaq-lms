@@ -17,6 +17,7 @@ type WorkDetail = {
     startedAt: string;
     lastActivityAt?: string;
     status: StudentReviewStatus;
+    presenceRemainingMs?: number;
     exitCount: number;
     durationSeconds: number;
     questionsAnswered: number;

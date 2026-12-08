@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminAuth } from "@/lib/adminAuth";
 import { createClient } from "@supabase/supabase-js";
-import { getSessionDurationSeconds } from "@/lib/sessionTime";
+import { getSessionDurationSeconds, getSessionPresenceRemainingMs, getSessionPresenceStatus } from "@/lib/sessionTime";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -31,6 +31,7 @@ export async function GET(
         exit_count,
         started_at,
         last_activity_at,
+        deadline_at,
         draft_answers,
         assignment_id,
         submission_id,
@@ -58,7 +59,9 @@ export async function GET(
     if (questionsError) throw questionsError;
 
     const draftAnswers = session.draft_answers || {};
-  const durationSeconds = getSessionDurationSeconds(session as { status?: string; started_at?: string; draft_answers?: Record<string, unknown> | null });
+    const now = Date.now();
+    const durationSeconds = getSessionDurationSeconds(session, now);
+    const status = getSessionPresenceStatus(session, now);
 
     // Map câu hỏi với draft answers
     const questionDetails = (questions || []).map((q: { id: string; order: number; type: string; content: string; choices?: string[]; answer_key?: string; points: number; image_url?: string; sub_questions?: unknown }) => {
@@ -93,7 +96,7 @@ export async function GET(
     return NextResponse.json({
       student_name: session.student_name,
       started_at: session.started_at,
-      status: session.status,
+      status,
       durationSeconds,
       assignment_title: assignmentData?.title || "N/A",
       subject: assignmentData?.subject || "N/A",
@@ -105,7 +108,8 @@ export async function GET(
         assignmentTitle: assignmentData?.title || "N/A",
         startedAt: session.started_at,
         lastActivityAt: session.last_activity_at,
-        status: session.status,
+        status,
+        presenceRemainingMs: getSessionPresenceRemainingMs(session, now),
         exitCount: session.exit_count || 0,
         durationSeconds,
         questionsAnswered: Object.keys(draftAnswers).filter(k => k !== "__sessionMeta").length,

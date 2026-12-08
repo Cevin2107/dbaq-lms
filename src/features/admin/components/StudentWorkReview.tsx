@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { StudentReviewDialog, type StudentReviewStatus } from "./StudentReviewDialog";
 import { StudentWorkReviewPanel } from "./StudentWorkReviewPanel";
 import { useStudentReview } from "./useStudentReview";
@@ -27,7 +27,15 @@ export function StudentWorkReview({
   onGraded: () => Promise<unknown>;
 }) {
   const { data, dataUpdatedAt, isLoading, isFetching, isError, refetch } = useStudentReview(item, liveInterval, linkedSubmissionId);
-  const currentStatus = data?.submission ? "submitted" : data?.session?.status ?? status;
+  const [expiredSample, setExpiredSample] = useState<number | null>(null);
+  const reportedStatus = data?.submission ? "submitted" : data?.session?.status ?? status;
+  const presenceRemainingMs = data?.session?.presenceRemainingMs;
+  useEffect(() => {
+    if (reportedStatus !== "active" || presenceRemainingMs === undefined) return;
+    const timer = setTimeout(() => setExpiredSample(dataUpdatedAt), Math.max(0, dataUpdatedAt + presenceRemainingMs - Date.now()));
+    return () => clearTimeout(timer);
+  }, [reportedStatus, presenceRemainingMs, dataUpdatedAt]);
+  const currentStatus = reportedStatus === "active" && expiredSample === dataUpdatedAt ? "exited" : reportedStatus;
   const meta = data?.submission ?? data?.session;
   const refreshAfterGrading = useCallback(async () => {
     // A request started before saving may still contain the previous grade.
