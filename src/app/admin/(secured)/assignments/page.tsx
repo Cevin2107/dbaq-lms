@@ -1,6 +1,7 @@
 "use client";
 
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import Link from "next/link";
 import { useAdminAssignments } from "@/features/admin/hooks/useAdminAssignments";
 import { Button } from "@/components/ui/Button";
@@ -85,7 +86,7 @@ export default function AssignmentsPage() {
 
   return (
     <div className={adminPageStyle}>
-      <AdminPageHeader title="Bài tập" description="Soạn đề, giao bài và theo dõi bài nộp."
+      <AdminPageHeader section="assignments"
         actions={<>
           <Button id="create-quiz-btn" variant="outline" onClick={() => setShowCreateQuizModal(true)}><Zap className="size-4" /> Tạo Quiz</Button>
           <Button variant="brand" onClick={() => setShowCreateAssignmentModal(true)}><Plus className="size-4" /> Tạo bài tập</Button>
@@ -126,10 +127,7 @@ export default function AssignmentsPage() {
         {isError ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">Không tải được danh sách bài tập. <Button variant="outline" onClick={() => refetch()}>Thử lại</Button></div>
         ) : isLoading ? (
-          <div role="status" className="divide-y divide-slate-100 px-4 dark:divide-white/10">
-            <span className="sr-only">Đang tải bài tập</span>
-            {[1, 2, 3].map((row) => <div key={row} aria-hidden className="space-y-2 py-4"><div className="h-4 w-1/2 animate-pulse rounded-md bg-slate-200 dark:bg-white/10" /><div className="h-3 w-1/3 animate-pulse rounded-md bg-slate-100 dark:bg-white/5" /></div>)}
-          </div>
+          <PanelLoading label="Đang tải bài tập…" className="p-4" />
         ) : (
           <>
             <div className="flex min-h-10 items-center justify-between gap-2 px-4 text-xs text-slate-600 dark:text-slate-400">

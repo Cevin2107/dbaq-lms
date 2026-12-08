@@ -157,7 +157,7 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
 
   // Main sessions list view
   return (
-    <div className="space-y-4 animate-fade-in">
+    <div className="space-y-4">
       {/* Header Section - Glassmorphism */}
       <div className="relative overflow-hidden rounded-[2.5rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-5 sm:p-7">
         <div className="relative flex flex-col gap-4">

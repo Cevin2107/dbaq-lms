@@ -15,6 +15,7 @@ import { exportToImage } from "@/features/admin/schedule/utils/exportUtils";
 import { formatDate, getMonthName } from "@/features/admin/schedule/utils/dateUtils";
 import { Download, Plus, Settings } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import { useToast } from "@/components/ui/Toast";
 import type { TeachingSession, Subject, Student } from "@/features/admin/schedule/lib/database.types";
 
@@ -257,8 +258,8 @@ export function ScheduleApp() {
 
   return (
     <div className={adminPageStyle}>
-      <AdminPageHeader title={selectedTab === "overview" ? "Lịch dạy và học phí" : currentStudent?.name ?? "Lịch dạy"}
-        description={selectedTab === "overview" ? "Theo dõi buổi dạy thực tế và học phí." : `Điểm danh tháng ${month}/${year}.`}
+      <AdminPageHeader section="schedule" title={selectedTab === "student" ? currentStudent?.name : undefined}
+        description={selectedTab === "student" ? `Điểm danh tháng ${month}/${year}.` : undefined}
         actions={<>
           <Button variant="outline" onClick={() => setShowStudentSettingsModal(true)}><Settings className="size-4" /> Cấu hình học sinh</Button>
           {selectedTab === "student" && currentStudent && (
@@ -280,11 +281,9 @@ export function ScheduleApp() {
       />
 
       {/* Content Section */}
-      <div key={selectedTab} className="animate-slide-up w-full">
+      <div key={selectedTab} className="min-w-0 w-full">
         {isLoading ? (
-        <div className="flex items-center justify-center h-96">
-          <div className="animate-spin rounded-full h-12 w-12 border-4 border-[#0066cc] border-t-transparent" />
-        </div>
+        <PanelLoading label="Đang tải lịch dạy…" />
       ) : selectedTab === "overview" ? (
         <Overview
           refreshKey={overviewRefreshKey}

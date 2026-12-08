@@ -96,7 +96,7 @@ export default function NewAssignmentPage() {
 
   return (
     <div className={adminPageStyle}>
-      <AdminPageHeader title="Tạo bài tập" description="Sau khi lưu thông tin, bạn sẽ chuyển sang bước soạn câu hỏi." back={{ href: "/admin/assignments", label: "Bài tập" }} />
+      <AdminPageHeader section="assignments" title="Tạo bài tập" description="Sau khi lưu thông tin, bạn sẽ chuyển sang bước soạn câu hỏi." back={{ href: "/admin/assignments", label: "Bài tập" }} />
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {errorObj && (

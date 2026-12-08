@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import {
   Calendar,
   DollarSign,
@@ -148,11 +149,7 @@ export function Overview({ onOpenSettings, refreshKey }: OverviewProps) {
   const incomeAreaPath = `${incomeLinePath} L ${chartRight} ${chartBottom} L ${chartLeft} ${chartBottom} Z`;
 
   if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-[#0066cc] border-t-transparent" />
-      </div>
-    );
+    return <PanelLoading label="Đang tải tổng hợp buổi dạy và học phí…" />;
   }
 
   return (

@@ -3,23 +3,21 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarDays, Clock, GraduationCap, LayoutDashboard, LogOut, Menu, Moon, Settings, Sun, Users, X } from "lucide-react";
+import { LogOut, Menu, Moon, Sun, X } from "lucide-react";
+import { adminSections, type AdminSection } from "./adminSections";
 import { useTheme } from "@/providers/ThemeProvider";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
-const groups = [
+const groups: { title: string; items: (typeof adminSections)[AdminSection][] }[] = [
   { title: "Giảng dạy", items: [
-    { name: "Tổng quan", href: "/admin/dashboard", icon: LayoutDashboard },
-    { name: "Bài tập", href: "/admin/assignments", icon: GraduationCap },
-    { name: "Học sinh", href: "/admin/stats", icon: Users },
+    adminSections.dashboard, adminSections.assignments, adminSections.stats,
   ] },
   { title: "Lịch học", items: [
-    { name: "Đăng ký", href: "/admin/teaching-schedule", icon: Clock },
-    { name: "Lịch dạy", href: "/admin/schedule", icon: CalendarDays },
+    adminSections.registration, adminSections.schedule,
   ] },
   { title: "Hệ thống", items: [
-    { name: "Cài đặt", href: "/admin/settings", icon: Settings },
+    adminSections.settings,
   ] },
 ];
 
@@ -55,12 +53,12 @@ export function AdminSidebar() {
           <div key={group.title}>
             <p className="px-3 pb-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">{group.title}</p>
             <ul className="space-y-1">
-              {group.items.map(({ href, name, icon: Icon }) => (
+              {group.items.map(({ href, label, icon: Icon }) => (
                 <li key={href}>
                   <Link href={href} aria-current={isCurrent(href) ? "page" : undefined}
                     onClick={inDrawer ? closeMenu : undefined}
                     className={cn(utilityStyle, isCurrent(href) && "bg-blue-50 font-semibold text-[#0066cc] hover:bg-blue-100 dark:bg-blue-950/80 dark:text-blue-200 dark:hover:bg-blue-950")}>
-                    <Icon className="size-[18px] shrink-0" aria-hidden /> {name}
+                    <Icon className="size-[18px] shrink-0" aria-hidden /> {label}
                   </Link>
                 </li>
               ))}
@@ -90,12 +88,12 @@ export function AdminSidebar() {
       <nav aria-label="Điều hướng nhanh" className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/90 backdrop-blur-xl dark:border-white/10 dark:bg-[#1d1d1f]/90 lg:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>
         <div className="mx-auto flex max-w-xl items-stretch px-1">
-          {mainItems.map(({ href, name, icon: Icon }) => (
+          {mainItems.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} aria-current={isCurrent(href) ? "page" : undefined}
               className={cn("flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 text-center text-[10px] font-semibold",
                 isCurrent(href) ? "text-[#0066cc] dark:text-blue-300" : "text-slate-600 dark:text-slate-400")}>
               <span className={cn("rounded-full px-2 py-0.5", isCurrent(href) && "bg-blue-50 dark:bg-blue-950")}><Icon className="size-[18px]" aria-hidden /></span>
-              <span className="max-w-full truncate">{name}</span>
+              <span className="max-w-full truncate">{label}</span>
             </Link>
           ))}
           <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls="admin-mobile-menu"

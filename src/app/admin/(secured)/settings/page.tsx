@@ -1,6 +1,7 @@
 "use client";
 
 import DatabaseSizeCard from "@/components/DatabaseSizeCard";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { useEffect, useState } from "react";
@@ -144,7 +145,7 @@ export default function SettingsPage() {
 
   return (
     <div className={adminPageStyle}>
-      <AdminPageHeader title="Cài đặt" description="Quản lý mật khẩu và thiết bị đăng nhập của tài khoản quản trị." />
+      <AdminPageHeader section="settings" />
 
       <nav aria-label="Mục cài đặt" className="flex flex-wrap gap-2">
         {[["password", "Mật khẩu"], ["passkeys", "Passkey"], ["storage", "Dung lượng"]].map(([id, label]) => (
@@ -251,10 +252,7 @@ export default function SettingsPage() {
                 <span className="text-[11px] font-semibold text-slate-400">{passkeys.length} thiết bị</span>
               </div>
               {passkeyListLoading ? (
-                <div className="flex items-center justify-center p-6 text-xs text-slate-400">
-                  <div className="animate-spin w-4 h-4 border-2 border-[#0066cc] border-t-transparent rounded-full mr-2" />
-                  Đang tải danh sách thiết bị...
-                </div>
+                <PanelLoading label="Đang tải danh sách thiết bị…" rows={1} />
               ) : passkeys.length === 0 ? (
                 <div className="text-center py-6 border border-dashed border-slate-200 dark:border-white/10 rounded-2xl">
                   <p className="text-xs text-slate-400 italic">Chưa có thiết bị nào được đăng ký passkey.</p>

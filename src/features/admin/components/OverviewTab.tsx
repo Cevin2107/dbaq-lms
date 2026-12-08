@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
@@ -733,11 +734,7 @@ export function OverviewTab({ assignmentId, initialData, initialQuestions = [] }
               description="Dữ liệu nộp bài thời gian thực." />
 
             {analyticsLoading ? (
-              <div className="space-y-3 p-5">
-                {[1, 2, 3, 4].map((item) => (
-                  <div key={item} className="h-12 animate-pulse rounded-2xl bg-slate-100 dark:bg-white/5" />
-                ))}
-              </div>
+              <PanelLoading label="Đang tải thống kê bài nộp…" rows={2} className="p-5" />
             ) : analytics ? (
               <div className="divide-y divide-slate-100 dark:divide-white/5 p-2">
                 {[

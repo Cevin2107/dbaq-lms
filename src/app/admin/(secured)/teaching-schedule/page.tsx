@@ -18,7 +18,7 @@ import {
   X,
   CalendarSync,
 } from "lucide-react";
-import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
+import { AdminPageHeader, adminPageStyle, adminTabNavStyle, adminTabStyle } from "@/features/admin/components/AdminPageHeader";
 import { Button } from "@/components/ui/Button";
 import { PanelLoading } from "@/components/ui/PanelLoading";
 import clsx from "clsx";
@@ -437,14 +437,9 @@ export default function TeachingSchedulePage() {
     return true;
   });
 
-  if (loading) {
-    return <PanelLoading label="Đang tải lịch đăng ký…" className={adminPageStyle} />;
-  }
-
-
   return (
     <div className={adminPageStyle}>
-      <AdminPageHeader title="Đăng ký lịch học" description="Lịch học lặp theo tuần của học sinh." actions={<>
+      <AdminPageHeader section="registration" actions={<>
           <Button variant="outline" onClick={handleCopyLink}>
             {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
             {copied ? "Đã sao chép" : "Sao chép link đăng ký"}
@@ -454,7 +449,7 @@ export default function TeachingSchedulePage() {
             className="inline-flex size-10 items-center justify-center rounded-full hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#0066cc] dark:hover:bg-white/10">
             <ExternalLink className="size-4" />
           </a>
-          <Button variant="ghost" size="icon" disabled={saving} onClick={() => {
+          <Button variant="ghost" size="icon" disabled={saving || loading} onClick={() => {
             if (availabilityDirty && !window.confirm("Bỏ thay đổi lịch mở chưa lưu và làm mới dữ liệu?")) return;
             setAvailabilityDraft(null);
             void fetchData();
@@ -463,14 +458,12 @@ export default function TeachingSchedulePage() {
           </Button>
       </>} />
 
-      <nav aria-label="Quản lý đăng ký" className="grid grid-cols-3 gap-1 rounded-2xl border border-white/40 bg-slate-100/80 p-1 backdrop-blur-xl dark:border-white/10 dark:bg-white/5 sm:inline-grid sm:grid-cols-[repeat(3,minmax(8rem,1fr))]">
+      <nav aria-label="Quản lý đăng ký" className={adminTabNavStyle + " grid-cols-3 sm:inline-grid sm:grid-cols-[repeat(3,minmax(8rem,1fr))]"}>
         {WORKSPACES.map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" aria-current={workspace === id ? "page" : undefined}
             onClick={() => setWorkspace(id)}
-            className={clsx("flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 text-xs font-semibold transition-colors sm:px-4 sm:text-sm",
-              workspace === id ? "bg-white text-[#0066cc] shadow-sm dark:bg-[#2a2a2c] dark:text-blue-300"
-                : "text-slate-600 hover:bg-white/60 dark:text-slate-300 dark:hover:bg-white/10")}>
-            <Icon className="hidden size-4 sm:block" />{label}
+            className={adminTabStyle(workspace === id)}>
+            <Icon className="hidden size-4 shrink-0 sm:block" aria-hidden />{label}
           </button>
         ))}
       </nav>
@@ -486,14 +479,16 @@ export default function TeachingSchedulePage() {
         </div>
       )}
 
-      {workspace === "calendar" && (
+      {loading && <PanelLoading label="Đang tải lịch đăng ký…" />}
+
+      {!loading && workspace === "calendar" && (
         <RegistrationCalendar shifts={shifts} schedules={availableSchedules} students={studentLimits}
           registrations={registrationsByStudent} onRefresh={refreshCalendar} onMoveConfirmed={applyCalendarMove}
           filter={calendarStudent} onFilterChange={setCalendarStudent}
           onOpenProxy={() => openProxy(calendarStudent)} onOpenSettings={() => setWorkspace("settings")} />
       )}
 
-      {workspace === "students" && (
+      {!loading && workspace === "students" && (
         <section aria-labelledby="registration-students" className={panelStyle}>
           <AdminCardHeader titleId="registration-students" title="Học sinh" icon={<Users />} divided
             description={<>{totalRegisteredStudents}/{studentLimits.length} học sinh đã có lịch</>}
@@ -553,7 +548,7 @@ export default function TeachingSchedulePage() {
         </section>
       )}
 
-      {workspace === "settings" && (
+      {!loading && workspace === "settings" && (
         <div className="space-y-5">
           <div className={panelStyle}>
             <AdminCardHeader title="Khung giờ ca học" icon={<Clock />} divided className="mb-5"

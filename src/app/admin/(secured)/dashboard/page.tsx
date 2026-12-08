@@ -9,7 +9,7 @@ import { MathText } from "@/components/MathText";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { Badge } from "@/components/ui/Badge";
-import { CardSkeleton } from "@/components/ui/Skeleton";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import {
   Users,
   Calendar,
@@ -384,7 +384,7 @@ export default function AdminDashboardPage() {
 
   return (
     <div className={adminPageStyle}>
-      <AdminPageHeader title="Tổng quan" description={`Hoạt động giảng dạy tháng ${summary.currentMonth}/${summary.currentYear}`}
+      <AdminPageHeader section="dashboard" description={`Hoạt động giảng dạy tháng ${summary.currentMonth}/${summary.currentYear}`}
         actions={<>
           <a href="#attendance" className="inline-flex min-h-10 items-center gap-2 rounded-full bg-blue-50 px-3 text-sm font-semibold text-[#0066cc] hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300"><CalendarDays className="size-4" aria-hidden /> Điểm danh</a>
           <Button variant="outline" onClick={handleRefresh} disabled={isLoadingStats} loading={isRefreshing}><RefreshCw className="size-4" /> Làm mới</Button>
@@ -501,7 +501,7 @@ export default function AdminDashboardPage() {
 
               {/* Shifts List with Interactive Subject Checkboxes */}
               {isLoadingStats ? (
-                <div className="py-12 text-center text-slate-400 text-sm animate-pulse">Đang tải lịch ca dạy...</div>
+                <PanelLoading label="Đang tải lịch ca dạy…" rows={2} />
               ) : currentDayShifts.length === 0 ? (
                 <div className="py-12 text-center text-slate-400 text-sm flex flex-col items-center gap-2.5">
                   <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-white/5 text-slate-400">
@@ -627,7 +627,7 @@ export default function AdminDashboardPage() {
                 </Button>
               } />
               {isLoadingStats ? (
-                <div className="py-10 text-center text-slate-400 text-sm animate-pulse">Đang nạp danh sách học sinh...</div>
+                <PanelLoading label="Đang tải danh sách học sinh…" rows={2} />
               ) : studentsList.length === 0 ? (
                 <div className="py-12 text-center text-slate-400 text-sm">Chưa có học sinh hệ thống nào được đăng ký.</div>
               ) : (
@@ -748,7 +748,7 @@ export default function AdminDashboardPage() {
                 </Button>
               } />
               {isAssignmentsLoading ? (
-                <div className="py-8 text-center text-slate-400 text-sm animate-pulse">Đang nạp bài tập...</div>
+                <PanelLoading label="Đang tải bài tập gần đây…" rows={2} />
               ) : assignments.length === 0 ? (
                 <div className="py-8 text-center text-slate-400 text-sm">Chưa có bài tập nào.</div>
               ) : (

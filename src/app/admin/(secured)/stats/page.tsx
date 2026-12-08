@@ -1,12 +1,12 @@
 "use client";
 
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
+import { PanelLoading } from "@/components/ui/PanelLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { StudentWorkReview } from "@/features/admin/components/StudentWorkReview";
 import { 
-  GraduationCap, 
   Trophy,
   Clock, 
   CheckCircle2, 
@@ -390,39 +390,15 @@ export default function AdminStatsPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="container-custom min-w-0 space-y-5 py-5 animate-fade-in sm:py-7 md:space-y-6 md:py-8">
-        <div className="rounded-[2rem] bg-gradient-to-br from-white via-[#f0f9ff]/60 to-[#e0f2fe]/40 dark:from-[#1d1d1f]/90 dark:via-[#1d1d1f]/80 dark:to-[#0f172a]/90 backdrop-blur-xl border border-black/5 dark:border-white/5 shadow-[0_8px_30px_rgba(0,102,204,0.06)] p-6 sm:p-8 md:p-10">
-          <div className="flex items-center gap-4">
-            <div className="relative group">
-              <div className="absolute inset-0 bg-[#0066cc] rounded-2xl blur opacity-30" />
-              <div className="relative flex h-12 w-12 items-center justify-center rounded-[18px] bg-[#0066cc] shadow-lg shadow-blue-500/30">
-                <GraduationCap className="h-6 w-6 text-white" />
-              </div>
-            </div>
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-[-0.02em]">
-                Quản lý Học sinh & Bài làm
-              </h1>
-              <p className="text-[15px] text-slate-500 dark:text-slate-400 mt-1">Đang tải dữ liệu học sinh...</p>
-            </div>
-          </div>
-        </div>
+  const header = <AdminPageHeader section="stats" />;
 
-        <div className="py-12 text-center">
-          <div className="inline-flex items-center gap-3 px-6 py-3 rounded-full bg-white/80 dark:bg-[#1d1d1f]/80 backdrop-blur-xl border border-black/5 dark:border-white/5 shadow-md">
-            <div className="h-5 w-5 border-2 border-[#0066cc] border-t-transparent rounded-full animate-spin" />
-            <p className="text-slate-600 dark:text-slate-300 font-semibold text-sm">Đang tải tiến độ bài làm...</p>
-          </div>
-        </div>
-      </div>
-    );
+  if (loading) {
+    return <div className={adminPageStyle}>{header}<PanelLoading label="Đang tải kết quả học sinh…" /></div>;
   }
 
   return (
     <div className={adminPageStyle}>
-      <AdminPageHeader title="Kết quả học sinh" description="Tra cứu bài đã nộp, điểm số và đáp án theo học sinh." />
+      {header}
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#1d1d1f]">
         <input type="search" aria-label="Tìm học sinh" placeholder="Tìm theo tên hoặc email đăng ký"
           value={studentSearch} onChange={(event) => { setStudentSearch(event.target.value); setCurrentPage(1); }}
