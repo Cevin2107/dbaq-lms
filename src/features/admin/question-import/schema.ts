@@ -33,7 +33,8 @@ export interface ReviewQuestion {
   imageUrl: string;
   requiresImage: boolean;
   needsReview: boolean;
-  structureWarning: boolean;
+  reviewReason: string;
+  structureWarnings: string[];
   answerChanged: boolean;
   reviewed: boolean;
 }
@@ -53,18 +54,14 @@ function readRichText(value: unknown, parent: Record<string, unknown> = {}) {
   }
   if ("rows" in block && ("headers" in block || "columns" in block)) tables.unshift(block);
 
-  let invalidTable = false;
   const parts = [text(value) || text(block.text)];
   for (const table of tables) {
     if (table == null) continue;
     const formatted = formatImportTable(table);
     if (formatted) parts.push(formatted);
-    else {
-      invalidTable = true;
-      parts.push(INVALID_TABLE + JSON.stringify(table));
-    }
+    else parts.push(INVALID_TABLE + JSON.stringify(table));
   }
-  return { content: parts.filter(Boolean).join("\n\n"), invalidTable };
+  return { content: parts.filter(Boolean).join("\n\n") };
 }
 
 function readQuestion(value: unknown, number: number): ReviewQuestion {
@@ -81,13 +78,19 @@ function readQuestion(value: unknown, number: number): ReviewQuestion {
     return readRichText(sub.content, sub);
   });
   const correctAnswer = raw.correct_answer === null || raw.correct_answer === undefined ? "" : text(raw.correct_answer).trim().toUpperCase();
-  const optionalTextFields = ["source", "image_url"];
-  const structureWarning = typeof raw.id !== "string" || !raw.id.trim()
-    || optionalTextFields.some((field) => raw[field] != null && typeof raw[field] !== "string")
-    || (raw.explanation != null && typeof raw.explanation !== "string" && !explanation.content)
-    || [question, explanation, answerKey, ...choices, ...subContents].some((item) => item.invalidTable)
-    || typeof raw.needs_review !== "boolean" || typeof raw.requires_image !== "boolean"
-    || (type === "true_false" && rawSubs.some((value, index) => object(value).order !== index + 1));
+  const structureWarnings: string[] = [];
+  if (typeof raw.id !== "string" || !raw.id.trim()) structureWarnings.push("Mã câu trong JSON bị trống hoặc sai kiểu. Hệ thống sẽ cấp mã theo số câu.");
+  for (const [field, label] of [["source", "Nguồn trích dẫn"], ["image_url", "Địa chỉ ảnh"], ["review_reason", "Lý do cần kiểm tra"]]) {
+    if (raw[field] != null && typeof raw[field] !== "string") structureWarnings.push(`${label} trong JSON cần là văn bản. Kiểm tra lại thông tin từ bản gốc.`);
+  }
+  if (raw.explanation != null && typeof raw.explanation !== "string" && !explanation.content) {
+    structureWarnings.push("Lời giải trong JSON có định dạng không đọc được. Đối chiếu và bổ sung lời giải nếu cần.");
+  }
+  if (typeof raw.needs_review !== "boolean") structureWarnings.push("Cờ cần kiểm tra trong JSON có giá trị sai kiểu. Hãy đối chiếu với bản gốc.");
+  if (typeof raw.requires_image !== "boolean") structureWarnings.push("Cờ cần ảnh trong JSON có giá trị sai kiểu. Kiểm tra câu có cần hình không.");
+  if (type === "true_false" && rawSubs.some((value, index) => object(value).order !== index + 1)) {
+    structureWarnings.push("Thứ tự các mệnh đề a–d trong JSON bị thiếu hoặc không khớp. Kiểm tra lại thứ tự và đáp án.");
+  }
   return {
     key: crypto.randomUUID(), number, externalId: text(raw.id), type, question: question.content,
     options: { A: choices[0].content, B: choices[1].content, C: choices[2].content, D: choices[3].content },
@@ -95,7 +98,8 @@ function readQuestion(value: unknown, number: number): ReviewQuestion {
     subQuestions: subContents.map(({ content }, index) => ({ content, answerKey: text(object(rawSubs[index]).answerKey) })),
     answerKey: answerKey.content, explanation: explanation.content,
     source: text(raw.source), imageUrl: text(raw.image_url), requiresImage: raw.requires_image === true,
-    needsReview: raw.needs_review === true, structureWarning, answerChanged: false, reviewed: raw.reviewed === true,
+    needsReview: raw.needs_review === true, reviewReason: text(raw.review_reason).trim(),
+    structureWarnings, answerChanged: false, reviewed: raw.reviewed === true,
   };
 }
 
@@ -263,8 +267,12 @@ export function getQuestionProblems(question: ReviewQuestion, quiz = false): Pro
   if (question.requiresImage && !question.imageUrl) add("Thiếu hình ảnh");
   if (question.imageUrl && !isQuestionImageUrl(question.imageUrl)) add("Đường dẫn hình ảnh không hợp lệ");
   if (!question.reviewed) {
-    if (question.structureWarning) add("Cấu trúc câu hỏi cần kiểm tra", false);
-    if (question.needsReview) add("AI yêu cầu kiểm tra lại", false);
+    for (const message of question.structureWarnings) add(message, false);
+    if (question.needsReview || question.reviewReason) {
+      add(question.reviewReason
+        ? `AI ghi chú — ${question.reviewReason}`
+        : "AI đánh dấu câu này nhưng chưa ghi lý do. Hãy đối chiếu đề và đáp án với tài liệu gốc.", false);
+    }
     if (question.answerChanged) add("Đáp án đã đổi. Kiểm tra lại lời giải", false);
   }
   return problems;
@@ -282,6 +290,7 @@ export function serializeQuestionImport(questions: ReviewQuestion[]) {
       ...((question.type === "short_answer" || question.type === "essay") && { answer_key: question.answerKey }),
       explanation: question.explanation || null, source: question.source || null, image_url: question.imageUrl || null,
       requires_image: question.requiresImage, needs_review: question.needsReview, reviewed: question.reviewed,
+      ...(question.reviewReason && { review_reason: question.reviewReason }),
     })),
   };
 }

@@ -4,10 +4,38 @@ import { getQuestionProblems, parseQuestionImport, serializeQuestionImport } fro
 import { sortQuestionsByType, STANDARD_QUESTION_ORDER } from "../src/features/admin/components/questionOrder";
 import { splitTableCells } from "../src/lib/questionTables";
 import { prepareQuestions } from "../src/features/admin/question-import/preparePreview";
+import { getQuestionImportPrompt } from "../src/features/admin/question-import/prompt";
 
 const common = { id: "Q001", explanation: null, source: null, needs_review: false, requires_image: false };
 const simple = { ...common, type: "mcq", question: "Tính \\(\\frac{2}{3}\\)?", options: { A: "1", B: "2", C: "3", D: "4" }, correct_answer: "B" };
 const documentFor = (aiQuestions: unknown[]) => JSON.stringify({ schema_version: "dbaq-lms-v1", total_questions: aiQuestions.length, aiQuestions });
+
+for (const isQuiz of [false, true]) {
+  const prompt = getQuestionImportPrompt(isQuiz);
+  const sample = prompt.split("\n").find((line) => line.startsWith("- Mẫu một câu: "));
+  const table = prompt.split("\n").find((line) => line.startsWith("- Ví dụ chuỗi JSON chứa bảng: "));
+  assert.ok(sample && table);
+  const [sampleQuestion] = parseQuestionImport(sample.slice("- Mẫu một câu: ".length, -1));
+  assert.deepEqual(getQuestionProblems(sampleQuestion, isQuiz), []);
+  const question = JSON.parse(table.slice("- Ví dụ chuỗi JSON chứa bảng: ".length, -1));
+  const [withTable] = parseQuestionImport(documentFor([{ ...simple, question }]));
+  assert.deepEqual(getQuestionProblems(withTable, isQuiz), []);
+  assert.equal(prompt.includes("- true_false:"), !isQuiz);
+  assert.equal(prompt.includes("- short_answer:"), !isQuiz);
+  assert.equal(prompt.includes("- essay:"), !isQuiz);
+  assert.equal(prompt.includes("Quy tắc riêng của Quiz"), isQuiz);
+  if (isQuiz) assert.match(prompt, /không xáo phương án|Không xáo phương án/);
+}
+
+const reason = "Cần đồ thị ở trang 3, ngay dưới câu hỏi.";
+const [flagged] = parseQuestionImport(documentFor([{ ...simple, requires_image: true, needs_review: true, review_reason: reason }]));
+assert.ok(getQuestionProblems(flagged).some(({ message, required }) => !required && message.includes(reason)));
+assert.deepEqual(getQuestionProblems({ ...flagged, reviewed: true }).map(({ message }) => message), ["Thiếu hình ảnh"]);
+assert.equal(serializeQuestionImport([flagged]).aiQuestions[0].review_reason, reason);
+const [withoutReason] = parseQuestionImport(documentFor([{ ...simple, needs_review: true, requires_image: "false" }]));
+const warnings = getQuestionProblems(withoutReason).map(({ message }) => message);
+assert.ok(warnings.some((message) => message.includes("Cờ cần ảnh")));
+assert.ok(warnings.some((message) => message.includes("chưa ghi lý do")));
 
 const single = parseQuestionImport(documentFor([simple]));
 assert.equal(single[0].question, simple.question);

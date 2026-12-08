@@ -5,19 +5,17 @@ import { createPortal } from "react-dom";
 import { ClipboardCopy, FileUp, Sparkles, X, Zap } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { QuestionImportCard } from "../question-import/QuestionImportCard";
-import { QUESTION_IMPORT_PROMPT } from "../question-import/prompt";
-import { getQuestionProblems, isQuestionImageUrl, MAX_JSON_SIZE, QUESTION_TYPES, serializeQuestionImport, type ImportType, type ReviewQuestion } from "../question-import/schema";
+import { getQuestionImportPrompt } from "../question-import/prompt";
+import { getQuestionProblems, MAX_JSON_SIZE, QUESTION_TYPES, serializeQuestionImport, type ImportType, type ReviewQuestion } from "../question-import/schema";
 import { runQuestionPreview } from "../question-import/runPreview";
 import type { PreviewInput } from "../question-import/preparePreview";
 import type { Question } from "@/lib/types";
 
 export { parseMcqAnswers } from "../question-import/parseMcqAnswers";
 
-const PAGE_SIZE = 10;
-const ISSUE_PAGE_SIZE = 5;
 type Tab = "issues" | "all";
 type SaveAttempt = { body: string; count: number };
-const pendingWarning = [{ message: "Xác nhận đã kiểm tra câu này", required: false }];
+const pendingWarning = [{ message: "Các mục bắt buộc đã hợp lệ. Đối chiếu lại nội dung và đáp án rồi xác nhận.", required: false }];
 const noProblems: ReturnType<typeof getQuestionProblems> = [];
 
 export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSuccess }: {
@@ -38,7 +36,7 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
   const [pendingReview, setPendingReview] = useState<Set<string>>(new Set());
   const [tab, setTab] = useState<Tab>("issues");
   const [filter, setFilter] = useState<ImportType | "">("");
-  const [page, setPage] = useState(0);
+  const [issueIndex, setIssueIndex] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [activePasteQuestionId, setActivePasteQuestionId] = useState<string | null>(null);
   const [uploading, setUploading] = useState<Set<string>>(new Set());
@@ -85,19 +83,20 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
   const total = questions?.length ?? 0;
   const needsReview = questions?.filter((question) => checks.get(question.key)?.problems.length) ?? [];
   const typeCounts = new Map<ImportType, number>();
-  const reviewPositions = new Map<string, number>();
-  let priorIssues = 0;
   for (const question of questions ?? []) {
     if (question.type) typeCounts.set(question.type, (typeCounts.get(question.type) ?? 0) + 1);
-    reviewPositions.set(question.key, priorIssues);
-    if (checks.get(question.key)?.problems.length) priorIssues++;
   }
-  const missingImages = questions?.filter((question) => question.requiresImage && !isQuestionImageUrl(question.imageUrl)).length ?? 0;
   const activeFilter = filter && typeCounts.has(filter) ? filter : "";
-  const filt = tab === "issues" ? needsReview : (questions || []).filter((question) => !activeFilter || question.type === activeFilter);
-  const pageSize = tab === "issues" ? ISSUE_PAGE_SIZE : PAGE_SIZE;
-  const pages = Math.max(1, Math.ceil(filt.length / pageSize));
-  const activePage = Math.min(page, pages - 1);
+  const activeIssueIndex = Math.min(issueIndex, Math.max(0, needsReview.length - 1));
+  const activeIssue = tab === "issues" ? needsReview[activeIssueIndex] : undefined;
+  const visibleQuestions = tab === "issues"
+    ? (activeIssue ? [activeIssue] : [])
+    : (questions ?? []).filter((question) => !activeFilter || question.type === activeFilter);
+  const activeIssueKey = activeIssue?.key;
+  const activeIssueBlocked = activeIssueKey && checks.get(activeIssueKey)?.problems.some((problem) => problem.required);
+  useEffect(() => {
+    if (tab === "issues") list.current?.scrollTo({ top: 0 });
+  }, [tab, activeIssueKey]);
   const ready = total - needsReview.length;
   const dirty = !!raw.trim() || !!questions || !!inputByFormat.current.json.trim() || !!inputByFormat.current.text.trim();
   const changesLocked = saving || uncertain !== null;
@@ -105,7 +104,7 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
   const jump = useCallback((next: Tab, kind?: ImportType | "") => {
     setTab(next);
     if (kind !== undefined) setFilter(kind);
-    setPage(0);
+    setIssueIndex(0);
     setExpanded(null);
     setActivePasteQuestionId(null);
     list.current?.scrollTo({ top: 0 });
@@ -257,14 +256,6 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
     setError("");
   }, [isQuiz]);
 
-  const requestReview = useCallback((key: string, index: number) => {
-    setPendingReview((current) => new Set([...current, key]));
-    jump("issues");
-    setPage(Math.floor(Math.max(index, 0) / ISSUE_PAGE_SIZE));
-    setError("");
-    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-image-question="${key}"]`)?.focus());
-  }, [jump]);
-
   const toggleExpanded = useCallback((key: string) => {
     setExpanded((current) => current === key ? null : key);
     setActivePasteQuestionId(null);
@@ -326,22 +317,8 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
             <Button type="button" variant="ghost" size="icon" aria-label="Đóng cửa sổ nhập bộ đề" disabled={saving || uploading.size > 0} onClick={close}><X className="size-5" /></Button>
           </div>
           {reviewing && <>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300 sm:text-sm" aria-label="Thống kê bộ đề">
-              <strong>{total} câu</strong>
-              {Object.entries(QUESTION_TYPES).map(([type, label]) => {
-                const count = typeCounts.get(type as ImportType);
-                return count ? <span key={type}>{label} {count}</span> : null;
-              })}
-              <span className={needsReview.length ? "font-semibold text-amber-800 dark:text-amber-300" : "font-semibold text-emerald-800 dark:text-emerald-300"}>
-                {needsReview.length ? `${needsReview.length} cần kiểm tra` : "Sẵn sàng thêm"}
-              </span>
-              <span role="progressbar" aria-label="Số câu đã hợp lệ" aria-valuemin={0} aria-valuenow={ready} aria-valuemax={Math.max(total, 1)}
-                className="h-2 w-20 overflow-hidden rounded-full bg-slate-200 dark:bg-white/15 sm:w-36">
-                <span className="block h-full rounded-full bg-[#0066cc] transition-[width] dark:bg-blue-400" style={{ width: `${total ? 100 * ready / total : 0}%` }} />
-              </span>
-            </div>
             <div role="tablist" aria-label="Kiểm tra bộ đề" className="mt-2 grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1 dark:bg-white/5" onKeyDown={(event) => {
-              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              if (uploading.size || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
               event.preventDefault();
               const target = tab === "issues" ? "all" : "issues";
               jump(target);
@@ -349,7 +326,7 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
             }}>
               {([["issues", "Cần kiểm tra", needsReview.length], ["all", "Toàn bộ đề", total]] as const).map(([key, label, count]) => (
                 <button type="button" key={key} id={`import-tab-${key}`} role="tab" aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls="question-import-panel"
-                  onClick={() => jump(key)} className={`min-h-9 rounded-xl px-2 text-xs font-semibold sm:text-sm ${tab === key ? "bg-white text-[#0066cc] shadow-sm dark:bg-[#29292c] dark:text-blue-300" : ""}`}>
+                  disabled={uploading.size > 0} onClick={() => jump(key)} className={`min-h-9 rounded-xl px-2 text-xs font-semibold sm:text-sm ${tab === key ? "bg-white text-[#0066cc] shadow-sm dark:bg-[#29292c] dark:text-blue-300" : ""}`}>
                   {label} <span className="tabular-nums">({count})</span>
                 </button>
               ))}
@@ -360,43 +337,46 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
 
         {reviewing ? (
           <div id="question-import-panel" role="tabpanel" aria-labelledby={`import-tab-${tab}`} ref={list}
-            className="space-y-3 overflow-y-auto overscroll-contain p-3.5 sm:px-6 sm:py-4">
-            {tab === "all" && <label className="flex w-fit items-center gap-2 text-xs font-semibold sm:text-sm">
-              Loại câu hỏi
-              <select className="min-h-10 rounded-full border border-slate-200 bg-white px-3 dark:border-white/15 dark:bg-[#1d1d1f]"
-                value={activeFilter} onChange={(event) => jump("all", event.target.value as ImportType | "")}>
-                <option value="">Tất cả ({total})</option>
-                {Object.entries(QUESTION_TYPES).map(([key, label]) => {
-                  const count = typeCounts.get(key as ImportType);
-                  return count ? <option key={key} value={key}>{label} ({count})</option> : null;
-                })}
-              </select>
-            </label>}
-            {filt.slice(activePage * pageSize, (activePage + 1) * pageSize).map((question) => (
-              <QuestionImportCard key={question.key} question={question} problems={checks.get(question.key)?.problems ?? noProblems}
-                reviewIndex={tab === "all" ? reviewPositions.get(question.key) ?? 0 : 0}
-                expanded={expanded === question.key} inlineReview={tab === "issues"} activePaste={activePasteQuestionId === question.key}
-                uploading={uploading.has(question.key)} disabled={changesLocked} checking={checkingEdits && checks.get(question.key)?.question !== question} quiz={isQuiz} onExpand={toggleExpanded}
-                onUpdate={update} onRemove={remove} onRequestReview={requestReview} onReviewed={markReviewed} onPasteFocus={setActivePasteQuestionId}
-                onUploadState={setUploadState} onImage={onImage} />
-            ))}
-            {!filt.length && <p className="rounded-2xl bg-white p-5 text-sm text-slate-600 dark:bg-[#1d1d1f] dark:text-slate-300">
-              {tab === "issues" ? "Không còn câu nào cần kiểm tra." : "Không có câu hỏi trong danh sách này."}
-              {tab === "issues" && total > 0 && (
-                <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => jump("all", "")}>
-                  Xem đề để kiểm tra hoặc bổ sung ảnh
-                </Button>
-              )}
-            </p>}
-            {pages > 1 && <nav aria-label="Trang danh sách câu hỏi" className="flex items-center justify-between gap-2 py-1">
-              <Button type="button" variant="outline" size="sm" disabled={activePage === 0} onClick={() => {
-                setPage(activePage - 1); setExpanded(null); setActivePasteQuestionId(null); list.current?.scrollTo({ top: 0 });
-              }}>Trang trước</Button>
-              <span className="text-xs">Trang {activePage + 1}/{pages}</span>
-              <Button type="button" variant="outline" size="sm" disabled={activePage + 1 === pages} onClick={() => {
-                setPage(activePage + 1); setExpanded(null); setActivePasteQuestionId(null); list.current?.scrollTo({ top: 0 });
-              }}>Trang sau</Button>
-            </nav>}
+            className="overflow-y-auto overscroll-contain p-3.5 sm:px-6 sm:py-4">
+            <div className="mx-auto max-w-[54rem] space-y-3">
+              {tab === "issues" && needsReview.length > 1 && <nav aria-label="Chọn câu cần kiểm tra" className="flex flex-wrap items-center gap-2">
+                <select aria-label="Câu cần kiểm tra" value={activeIssueIndex} disabled={uploading.size > 0 || changesLocked}
+                  onChange={(event) => { setIssueIndex(Number(event.target.value)); setActivePasteQuestionId(null); }}
+                  className="min-h-9 max-w-full rounded-full border border-slate-200 bg-white px-3 text-sm font-medium dark:border-white/15 dark:bg-[#1d1d1f]">
+                  {needsReview.map((question, index) => <option key={question.key} value={index}>Câu {question.number} · {index + 1}/{needsReview.length}</option>)}
+                </select>
+                <Button type="button" variant="outline" size="sm" disabled={activeIssueIndex === 0 || uploading.size > 0 || changesLocked}
+                  onClick={() => { setIssueIndex(activeIssueIndex - 1); setActivePasteQuestionId(null); }}>Câu trước</Button>
+                <Button type="button" variant="outline" size="sm" disabled={activeIssueIndex + 1 === needsReview.length || uploading.size > 0 || changesLocked}
+                  onClick={() => { setIssueIndex(activeIssueIndex + 1); setActivePasteQuestionId(null); }}>Câu sau</Button>
+              </nav>}
+              {tab === "all" && <label className="flex w-fit items-center gap-2 text-xs font-semibold sm:text-sm">
+                Loại câu hỏi
+                <select className="min-h-10 rounded-full border border-slate-200 bg-white px-3 dark:border-white/15 dark:bg-[#1d1d1f]"
+                  value={activeFilter} onChange={(event) => jump("all", event.target.value as ImportType | "")}>
+                  <option value="">Tất cả ({total})</option>
+                  {Object.entries(QUESTION_TYPES).map(([key, label]) => {
+                    const count = typeCounts.get(key as ImportType);
+                    return count ? <option key={key} value={key}>{label} ({count})</option> : null;
+                  })}
+                </select>
+              </label>}
+              {visibleQuestions.map((question) => (
+                <QuestionImportCard key={question.key} question={question} problems={checks.get(question.key)?.problems ?? noProblems}
+                  expanded={expanded === question.key} inlineReview={tab === "issues"} activePaste={activePasteQuestionId === question.key}
+                  uploading={uploading.has(question.key)} disabled={changesLocked} checking={checkingEdits && checks.get(question.key)?.question !== question} quiz={isQuiz} onExpand={toggleExpanded}
+                  onUpdate={update} onRemove={remove} onReviewed={markReviewed} onPasteFocus={setActivePasteQuestionId}
+                  onUploadState={setUploadState} onImage={onImage} />
+              ))}
+              {!visibleQuestions.length && <p className="rounded-2xl bg-white p-5 text-sm text-slate-600 dark:bg-[#1d1d1f] dark:text-slate-300">
+                {tab === "issues" ? "Không còn câu nào cần kiểm tra." : "Không có câu hỏi trong danh sách này."}
+                {tab === "issues" && total > 0 && (
+                  <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => jump("all", "")}>
+                    Xem đề để kiểm tra hoặc bổ sung ảnh
+                  </Button>
+                )}
+              </p>}
+            </div>
           </div>
         ) : (
           <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-3.5 sm:px-6 sm:py-4">
@@ -412,13 +392,13 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
               {format === "json" &&
               <Button type="button" variant="outline" size="sm" onClick={async () => {
                 try {
-                  await navigator.clipboard.writeText(QUESTION_IMPORT_PROMPT + (isQuiz ? "\nĐây là Quiz. Tất cả câu phải dùng type mcq." : ""));
+                  await navigator.clipboard.writeText(getQuestionImportPrompt(isQuiz));
                   setError("");
                   setNotice("Đã sao chép prompt.");
                 } catch {
                   setError("Không sao chép được. Hãy cấp quyền clipboard và thử lại.");
                 }
-              }}><ClipboardCopy className="mr-1.5 size-4" />Sao chép prompt cho AI</Button>}
+              }}><ClipboardCopy className="mr-1.5 size-4" />{isQuiz ? "Sao chép prompt Quiz" : "Sao chép prompt cho AI"}</Button>}
               {format === "json" && <Button type="button" variant="outline" size="sm" loading={readingFile} disabled={parsing} onClick={() => fileInput.current?.click()}>
                 {!readingFile && <FileUp className="mr-1.5 size-4" />}Chọn tệp .json
               </Button>}
@@ -455,23 +435,24 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
           <div className="flex flex-wrap items-center justify-between gap-2">
             {reviewing ? <>
               <p aria-live="polite" className="text-xs text-slate-600 dark:text-slate-300">
-                {checkingEdits ? "Đang kiểm tra thay đổi…" : missingImages ? `Còn ${missingImages} câu thiếu ảnh.`
-                  : needsReview.length ? `Còn ${needsReview.length} câu cần kiểm tra.`
+                {checkingEdits ? "Đang kiểm tra thay đổi…" : needsReview.length ? `${ready}/${total} câu sẵn sàng thêm`
                   : `${total} câu sẽ được thêm vào cuối ${isQuiz ? "Quiz" : "bài tập"}.`}
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" variant="outline" size="sm" disabled={changesLocked || uploading.size > 0} onClick={() => {
                   setActivePasteQuestionId(null); setError(""); setReviewingInput(false);
                 }}>Sửa dữ liệu nguồn</Button>
-                <Button type="button" variant="brand" size="sm" loading={saving}
-                  disabled={!total || uploading.size > 0 || checkingEdits || (tab === "issues" && needsReview.length > 0)} onClick={() => {
+                {activeIssueKey && !uncertain ? <Button type="button" variant="brand" size="sm"
+                  disabled={changesLocked || uploading.size > 0 || checkingEdits || Boolean(activeIssueBlocked)}
+                  onClick={() => markReviewed(activeIssueKey)}>Xác nhận câu này</Button> : <Button type="button" variant="brand" size="sm" loading={saving}
+                  disabled={!total || uploading.size > 0 || checkingEdits} onClick={() => {
                   if (!uncertain && needsReview.length) {
                     jump("issues", "");
                     requestAnimationFrame(() => document.getElementById("import-tab-issues")?.focus());
                   } else void save();
                 }}>
                   {saving ? "Đang lưu…" : uncertain ? "Thử lưu lại" : tab === "all" && needsReview.length ? "Tới câu cần kiểm tra" : `Thêm ${total} câu`}
-                </Button>
+                </Button>}
               </div>
             </> : <div className="ml-auto flex flex-wrap gap-2">
               <Button type="button" variant="outline" size="sm" onClick={close}>Đóng</Button>
