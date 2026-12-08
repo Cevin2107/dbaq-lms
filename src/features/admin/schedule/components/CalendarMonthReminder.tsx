@@ -12,7 +12,6 @@ import {
 export function CalendarMonthReminder() {
   const [month, setMonth] = useState<CalendarMonth | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [error, setError] = useState("");
   const inFlight = useRef(false);
   const { addToast } = useToast();
 
@@ -43,18 +42,18 @@ export function CalendarMonthReminder() {
     if (inFlight.current) return;
     inFlight.current = true;
     setSyncing(true);
-    setError("");
     try {
       const result = await syncCurrentCalendarMonth();
       if (result.failed) {
-        setError(result.message);
+        addToast({ title: "Còn ca chưa đồng bộ", description: `${result.message} Có thể thử lại trong Lịch dạy.`, variant: "warning", duration: 7000 });
       } else {
         addToast({ title: result.completed ? "Đã đồng bộ lịch tháng" : "Đồng bộ lịch tháng", description: result.message, variant: "success" });
-        setMonth(getCalendarReminder());
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Không thể đồng bộ lịch cho tháng này.");
+      const message = cause instanceof Error ? cause.message : "Không thể đồng bộ lịch cho tháng này.";
+      addToast({ title: "Chưa đồng bộ được lịch", description: `${message} Có thể thử lại trong Lịch dạy.`, variant: "error", duration: 7000 });
     } finally {
+      setMonth(getCalendarReminder());
       inFlight.current = false;
       setSyncing(false);
     }
@@ -79,15 +78,13 @@ export function CalendarMonthReminder() {
         <div className="flex shrink-0 flex-wrap gap-2">
           <Button type="button" variant="outline" size="sm" disabled={syncing} onClick={() => {
             snoozeCalendarReminder();
-            setError("");
             setMonth(null);
           }}>Để sau</Button>
           <Button type="button" variant="brand" size="sm" loading={syncing} onClick={() => void sync()}>
-            {syncing ? "Đang đồng bộ…" : error ? "Thử lại" : "Đồng bộ ngay"}
+            {syncing ? "Đang đồng bộ…" : "Đồng bộ ngay"}
           </Button>
         </div>
       </div>
-      {error && <p role="alert" className="mt-3 rounded-xl bg-amber-100 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/65 dark:text-amber-200">{error}</p>}
     </section>
   );
 }

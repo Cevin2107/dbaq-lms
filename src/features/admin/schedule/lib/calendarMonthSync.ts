@@ -39,6 +39,9 @@ export function isCalendarReminderStorageKey(key: string | null) {
 }
 
 export async function syncCurrentCalendarMonth() {
+  // Dismiss on confirmation even when Google Calendar returns a partial error.
+  const requested = monthKey(getVietnamCalendarMonth());
+  if ((readPreference(completedKey) ?? "") < requested) savePreference(completedKey, requested);
   const response = await fetch("/api/admin/schedule-registrations/apply-month", { method: "POST" }).catch((error) => {
     throw new Error("Lỗi kết nối khi đồng bộ Google Calendar.", { cause: error });
   });
