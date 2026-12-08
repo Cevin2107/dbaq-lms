@@ -13,7 +13,7 @@ const statusStyles = {
 };
 
 export function StudentReviewDialog({
-  studentName, assignmentTitle, status, guest, loading, refreshing, hasError, onClose, onRefresh, children,
+  studentName, assignmentTitle, status, guest, loading, refreshing, hasError, unavailable, actions, onClose, onRefresh, children,
 }: {
   studentName: string;
   assignmentTitle?: string;
@@ -22,6 +22,8 @@ export function StudentReviewDialog({
   loading: boolean;
   refreshing: boolean;
   hasError: boolean;
+  unavailable?: string;
+  actions?: ReactNode;
   onClose: () => void;
   onRefresh: () => void;
   children: ReactNode;
@@ -79,6 +81,7 @@ export function StudentReviewDialog({
             </div>
           </div>
           <div className="flex shrink-0 gap-1 sm:gap-2">
+            {actions}
             <button type="button" onClick={onRefresh} disabled={refreshing} aria-label="Làm mới bài làm" title="Làm mới bài làm"
               className="inline-flex size-10 items-center justify-center gap-2 rounded-full bg-slate-100 text-[#0066cc] transition hover:bg-blue-50 focus-visible:outline-blue-500 active:scale-95 disabled:opacity-60 dark:bg-white/10 dark:text-blue-300 dark:hover:bg-white/15 sm:w-auto sm:px-3">
               <RefreshCw aria-hidden="true" className={cn("size-4", refreshing && "motion-safe:animate-spin")} />
@@ -92,7 +95,8 @@ export function StudentReviewDialog({
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#f5f5f7] p-3 dark:bg-[#121214] sm:p-6">
-          {hasError && (
+          {unavailable && <p role="alert" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-400/10 dark:text-amber-200">{unavailable}</p>}
+          {hasError && !unavailable && (
             <p role="status" className="mb-3 flex items-center gap-2 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-400/10 dark:text-amber-200">
               <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
               {children ? "Chưa cập nhật được. Đang hiển thị dữ liệu gần nhất." : "Chưa tải được bài làm. Bấm Làm mới để thử lại."}

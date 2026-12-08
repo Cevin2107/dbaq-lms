@@ -12,6 +12,7 @@ import {
 import { MathText } from "@/components/MathText";
 
 const ReviewMath = memo(MathText);
+const answerKeyBorder = "border-dashed border-emerald-500 dark:border-emerald-400";
 
 export interface ReviewQuestion {
   questionId: string;
@@ -562,7 +563,7 @@ export function StudentAnswerReviewList({
                                 {selectedLabel}
                               </span>
                             </div>
-                            <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/80 dark:bg-emerald-900/20 dark:border-emerald-800/30 px-3 py-2.5">
+                            <div className={`flex items-center justify-between rounded-xl border bg-white px-3 py-2.5 dark:bg-transparent ${answerKeyBorder}`}>
                               <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                                 <CheckCircle2 className="h-3 w-3 inline mr-1" />
                                 Đáp án đúng
@@ -595,7 +596,7 @@ export function StudentAnswerReviewList({
                                       : isSelected
                                       ? "border-blue-400 bg-blue-50 dark:bg-blue-900/20 dark:border-blue-700 shadow-sm"
                                       : isKey
-                                      ? "border-emerald-300 bg-emerald-50/70 dark:bg-emerald-900/10 dark:border-emerald-700/50"
+                                      ? `bg-white dark:bg-transparent ${answerKeyBorder}`
                                       : "border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/30 hover:bg-slate-100 dark:hover:bg-slate-800/50"
                                   }`}
                                 >
@@ -758,8 +759,8 @@ export function StudentAnswerReviewList({
                                 </span>
 
                                 {/* Đáp án chuẩn */}
-                                <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/80 dark:bg-indigo-900/20 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-                                  <CheckCircle2 className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
+                                <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 ${answerKeyBorder}`}>
+                                  <CheckCircle2 className="h-3 w-3" />
                                   Đáp án: <strong className="font-bold">{isKeyTrue ? "Đúng" : isKeyFalse ? "Sai" : "Chưa rõ"}</strong>
                                 </span>
 
@@ -839,7 +840,7 @@ export function StudentAnswerReviewList({
                                         : isStuTrue && keyChoice !== null && !isKeyTrue
                                         ? "bg-rose-500 text-white border-rose-600 shadow-md shadow-rose-500/25 ring-2 ring-rose-400/50"
                                         : !isStuTrue && isKeyTrue
-                                        ? "bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-2 border-dashed border-emerald-400 dark:border-emerald-600"
+                                        ? `bg-white text-emerald-700 dark:bg-transparent dark:text-emerald-300 ${answerKeyBorder}`
                                         : isStuTrue
                                         ? "bg-[#0066cc] text-white border-[#0066cc] shadow-md shadow-blue-500/25"
                                         : "bg-slate-50 dark:bg-slate-800/40 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/60"
@@ -876,7 +877,7 @@ export function StudentAnswerReviewList({
                                         : isStuFalse && keyChoice !== null && !isKeyFalse
                                         ? "bg-rose-500 text-white border-rose-600 shadow-md shadow-rose-500/25 ring-2 ring-rose-400/50"
                                         : !isStuFalse && isKeyFalse
-                                        ? "bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-2 border-dashed border-emerald-400 dark:border-emerald-600"
+                                        ? `bg-white text-emerald-700 dark:bg-transparent dark:text-emerald-300 ${answerKeyBorder}`
                                         : isStuFalse
                                         ? "bg-[#0066cc] text-white border-[#0066cc] shadow-md shadow-blue-500/25"
                                         : "bg-slate-50 dark:bg-slate-800/40 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/60"
@@ -953,7 +954,7 @@ export function StudentAnswerReviewList({
                           )}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/80 dark:bg-emerald-900/20 dark:border-emerald-800/30 px-3 py-2.5">
+                      <div className={`flex items-center justify-between rounded-xl border bg-white px-3 py-2.5 dark:bg-transparent ${answerKeyBorder}`}>
                         <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0 mr-2">
                           <CheckCircle2 className="h-3.5 w-3.5 inline mr-1" />
                           Đáp án đúng:

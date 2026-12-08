@@ -26,6 +26,20 @@ type WorkDetail = {
   submissionId?: string;
 };
 
+export class TrackingUnavailable extends Error {}
+
+export async function fetchTracking<T>(token: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch("/api/tracking", {
+    signal,
+    cache: "no-store",
+    credentials: "omit",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (response.status === 404) throw new TrackingUnavailable("Liên kết không hợp lệ, đã hết hạn hoặc bài làm đã bị xóa.");
+  if (!response.ok) throw new Error("Chưa tải được dữ liệu theo dõi.");
+  return response.json();
+}
+
 export function studentReviewKey(type?: "session" | "submission", id?: string) {
   return ["admin-work-review", type, id] as const;
 }
@@ -34,13 +48,23 @@ export function useStudentReview(
   item: { type: "session" | "submission"; id: string },
   liveInterval: number,
   linkedSubmissionId?: string,
+  trackingToken?: string,
 ) {
   return useQuery<WorkDetail>({
-    queryKey: studentReviewKey(item.type, item.id),
+    queryKey: trackingToken ? ["shared-work-review", trackingToken] : studentReviewKey(item.type, item.id),
     staleTime: 0,
-    retry: 1,
-    refetchInterval: (query) => item.type === "session" && !query.state.data?.submission ? liveInterval : false,
+    retry: (count, error) => !(error instanceof TrackingUnavailable) && count < 1,
+    refetchInterval: (query) => {
+      if (query.state.error instanceof TrackingUnavailable) return false;
+      if (trackingToken) return query.state.data?.submission ? 15_000 : liveInterval;
+      return item.type === "session" && !query.state.data?.submission ? liveInterval : false;
+    },
     queryFn: async ({ signal }): Promise<WorkDetail> => {
+      if (trackingToken) {
+        const detail = await fetchTracking<WorkDetail>(trackingToken, signal);
+        if (!Array.isArray(detail.questions)) throw new TrackingUnavailable("Liên kết bài làm không hợp lệ.");
+        return detail;
+      }
       const fetchDetail = async (resource: "sessions" | "submissions", id: string): Promise<WorkDetail> => {
         const response = await fetch(`/api/admin/${resource}/${id}/detail`, { signal, cache: "no-store" });
         if (!response.ok) throw new Error(`Failed to load ${resource} detail (${response.status})`);

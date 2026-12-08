@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createQuizSessionProof, quizSessionProofCookie } from "@/lib/quizSessionProof";
 import { parseAssignmentType } from "@/lib/supabaseHelpers";
 import { getSessionDurationSeconds, getSessionPresenceStatus } from "@/lib/sessionTime";
+import { checkAdminAuth } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -289,6 +290,10 @@ export async function GET(req: Request) {
         hasIncomplete: incompleteSessions && incompleteSessions.length > 0,
         session: incompleteSessions?.[0] || null
       });
+    }
+
+    if (!(await checkAdminAuth())) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     // Lấy tất cả sessions và submissions

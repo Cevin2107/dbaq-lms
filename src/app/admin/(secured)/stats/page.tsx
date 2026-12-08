@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { StudentWorkReview } from "@/features/admin/components/StudentWorkReview";
+import { CopyTrackingLink } from "@/features/admin/components/CopyTrackingLink";
 import { 
   Trophy,
   Clock, 
@@ -610,11 +611,12 @@ export default function AdminStatsPage() {
                                                 <span className="text-amber-600 dark:text-amber-400">• {date}</span>
                                               </div>
                                             </div>
-                                            <div className="text-right">
+                                            <div className="flex shrink-0 flex-col items-end gap-2">
                                               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-100/80 dark:bg-amber-950/40 backdrop-blur-sm border border-amber-200/50 dark:border-amber-900/30">
                                                 <FileText className="h-4 w-4 text-amber-700 dark:text-amber-400" />
                                                 <span className="font-bold text-amber-900 dark:text-amber-200">{session.questionsAnswered} câu</span>
                                               </div>
+                                              <CopyTrackingLink target={{ type: "session", id: session.sessionId }} label={`Sao chép link theo dõi ${student.studentName}`} compact />
                                             </div>
                                           </div>
                                         </div>
@@ -689,7 +691,7 @@ export default function AdminStatsPage() {
                                                 <span className="text-slate-500 dark:text-slate-500">• {date}</span>
                                               </div>
                                             </div>
-                                            <div className="text-right">
+                                            <div className="flex shrink-0 flex-col items-end gap-2">
                                               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gradient-to-r dark:from-slate-800 dark:to-slate-900 shadow-md backdrop-blur-sm border border-white/50 dark:border-white/5">
                                                 <div className={`inline-flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br ${scoreColorClass}`}>
                                                   <Trophy className="h-3.5 w-3.5 text-white" />
@@ -698,6 +700,7 @@ export default function AdminStatsPage() {
                                                   {parseFloat(Number(sub.score ?? 0).toFixed(2)).toString().replace(".", ",")}
                                                 </span>
                                               </div>
+                                              <CopyTrackingLink target={{ type: "submission", id: sub.id }} label={`Sao chép link theo dõi bài nộp của ${student.studentName}`} compact />
                                             </div>
                                           </div>
                                         </div>

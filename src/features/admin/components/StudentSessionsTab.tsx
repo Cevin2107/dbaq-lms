@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/Toast";
 import { PanelLoading } from "@/components/ui/PanelLoading";
 import { Button } from "@/components/ui/Button";
 import { AdminCardHeader } from "./AdminCardHeader";
+import { CopyTrackingLink } from "./CopyTrackingLink";
 import { StudentWorkReview } from "./StudentWorkReview";
 import { studentReviewKey } from "./useStudentReview";
 import { 
@@ -163,8 +164,11 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
       <div className="relative overflow-hidden rounded-[2.5rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-5 sm:p-7">
         <div className="relative flex flex-col gap-4">
           <AdminCardHeader title="Danh sách bài nộp và phiên làm bài" icon={<FileText />} divided
-            description={<>{filteredSessions.length} phiên</>}
-            actions={<Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>Làm mới phiên làm bài</Button>} />
+            description={<>{filteredSessions.length} phiên · Link chia sẻ cho phép xem tiến độ, câu trả lời và điểm trong 7 ngày.</>}
+            actions={<>
+              <CopyTrackingLink target={{ type: "assignment", id: assignmentId }} label="Sao chép link theo dõi cả bài" />
+              <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>Làm mới</Button>
+            </>} />
 
           <div className="flex flex-col sm:flex-row gap-2">
             <select value={sessionFilter} onChange={(event) => setSessionFilter(event.target.value)} aria-label="Trạng thái phiên làm bài" className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-white/10 dark:bg-[#1d1d1f]">
@@ -199,7 +203,7 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
 
       {/* Sessions List */}
       {isError ? (
-        <p role="alert" className="rounded-2xl border border-rose-200 p-4 text-sm dark:border-rose-900">Không tải được các phiên làm bài. Hãy bấm Làm mới phiên làm bài.</p>
+        <p role="alert" className="rounded-2xl border border-rose-200 p-4 text-sm dark:border-rose-900">Không tải được các phiên làm bài. Hãy bấm Làm mới.</p>
       ) : isLoading ? (
         <PanelLoading label="Đang tải danh sách học sinh…" />
       ) : filteredSessions.length === 0 ? (
@@ -325,8 +329,12 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
                             <span className="font-bold text-amber-900 dark:text-amber-200">{questionsAnswered} câu</span>
                           </div>
                         )}
-                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 group-hover:bg-[#0066cc]/10 dark:group-hover:bg-blue-900/30 group-hover:text-[#0066cc] dark:group-hover:text-blue-400 transition-all">
-                          <Eye className="h-4 w-4" />
+                        <div className="flex items-center gap-2">
+                          <CopyTrackingLink target={{ type: "session", id: s.id }} label={`Sao chép link theo dõi ${s.student_name}`} compact />
+                          <Button type="button" variant="secondary" size="icon" aria-label={`Xem bài làm của ${s.student_name}`}
+                            onClick={(event) => { event.stopPropagation(); setSelectedSession(s); }}>
+                            <Eye className="size-4" aria-hidden="true" />
+                          </Button>
                         </div>
                       </div>
                     </div>

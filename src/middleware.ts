@@ -9,6 +9,12 @@ export async function middleware(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname
 
+  if (pathname === '/theo-doi') {
+    supabaseResponse.headers.set('Referrer-Policy', 'no-referrer')
+    supabaseResponse.headers.set('X-Robots-Tag', 'noindex, nofollow')
+    return supabaseResponse
+  }
+
   // Bỏ qua tất cả API routes ở middleware để tránh lỗi buffer body (413 Payload Too Large) khi upload file
   if (pathname.startsWith('/api/')) {
     return supabaseResponse
