@@ -37,8 +37,12 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         )}
         {...props}
       >
-        {loading && <Spinner className="h-4 w-4" />}
-        {children}
+        {asChild ? children : (
+          <>
+            {loading && <Spinner className="h-4 w-4" />}
+            {children}
+          </>
+        )}
       </Comp>
     )
   }

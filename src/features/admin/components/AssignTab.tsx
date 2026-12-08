@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Search } from "lucide-react";
+import { Search, Users } from "lucide-react";
+import { AdminCardHeader } from "./AdminCardHeader";
 import { Button } from "@/components/ui/Button";
 import { LocalTabLink } from "@/components/ui/LocalTabLink";
 import { PanelLoading } from "@/components/ui/PanelLoading";
@@ -133,12 +134,8 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
 
   return (
     <section className="rounded-[2rem] border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1d1d1f]" aria-label="Giao bài">
-      <div className="border-b border-slate-200 px-4 py-4 dark:border-white/10 sm:px-6">
-        <div>
-          <h2 className="text-lg font-semibold">Danh sách nhận bài</h2>
-          {hidden && <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">Bài đang ẩn. Bật hiển thị sau khi đã chọn và lưu danh sách nhận bài.</p>}
-        </div>
-      </div>
+      <AdminCardHeader title="Danh sách nhận bài" icon={<Users />} divided className="px-4 pt-4 sm:px-6"
+        description={hidden && <p className="text-amber-800 dark:text-amber-300">Bài đang ẩn. Bật hiển thị sau khi đã chọn và lưu danh sách nhận bài.</p>} />
       <div className="space-y-3 p-4 sm:px-6">
       {loading ? <PanelLoading label="Đang tải học sinh…" /> : loadFailed ? (
         <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">Không tải được danh sách học sinh. Hãy bấm Tải lại.</p>

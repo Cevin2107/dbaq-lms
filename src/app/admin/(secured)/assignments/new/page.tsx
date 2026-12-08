@@ -1,6 +1,7 @@
 "use client";
 
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
+import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -109,14 +110,7 @@ export default function NewAssignmentPage() {
           <div className="space-y-6">
             {/* Thông tin cơ bản */}
             <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-6 sm:p-8">
-              <div className="flex items-center gap-3 border-b border-black/5 dark:border-white/5 pb-4 mb-6">
-                <div className="h-10 w-10 rounded-2xl bg-blue-500/10 dark:bg-blue-500/20 text-[#0066cc] dark:text-blue-400 flex items-center justify-center font-bold">
-                  <BookOpen className="h-5 w-5" />
-                </div>
-                <h2 className="text-base sm:text-[17px] font-bold text-slate-900 dark:text-white tracking-[-0.01em]">
-                  Thông tin cơ bản
-                </h2>
-              </div>
+              <AdminCardHeader title="Thông tin cơ bản" icon={<BookOpen />} divided className="mb-6" />
               
               <div className="space-y-5">
                 <div className="space-y-2">
@@ -196,14 +190,7 @@ export default function NewAssignmentPage() {
 
             {/* Cấu hình làm bài */}
             <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-6 sm:p-8">
-              <div className="flex items-center gap-3 border-b border-black/5 dark:border-white/5 pb-4 mb-6">
-                <div className="h-10 w-10 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold">
-                  <Settings2 className="h-5 w-5" />
-                </div>
-                <h2 className="text-base sm:text-[17px] font-bold text-slate-900 dark:text-white tracking-[-0.01em]">
-                  Cấu hình làm bài
-                </h2>
-              </div>
+              <AdminCardHeader title="Cấu hình làm bài" icon={<Settings2 />} divided className="mb-6" />
               
               <div className="grid gap-5 md:grid-cols-3">
                 <div className="space-y-2">

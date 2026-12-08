@@ -20,12 +20,12 @@ export function AdminPageHeader({ title, description, actions, back, onBack }: {
           <ArrowLeft className="size-4" aria-hidden /> {back.label}
         </Link>
       )}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 max-w-3xl">
+      <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-3">
+        <div className="min-w-0 max-w-3xl flex-[1_1_18rem]">
           <h1 className="break-words text-2xl font-bold leading-tight tracking-tight text-slate-950 dark:text-white sm:text-3xl">{title}</h1>
           {description && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{description}</p>}
         </div>
-        {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>}
       </div>
     </header>
   );

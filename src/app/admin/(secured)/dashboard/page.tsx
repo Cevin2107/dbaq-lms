@@ -1,6 +1,7 @@
 'use client';
 
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
+import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useAdminAssignments } from "@/features/admin/hooks/useAdminAssignments";
@@ -425,25 +426,13 @@ export default function AdminDashboardPage() {
 
           {/* Weekly attendance */}
           <div id="attendance" className="scroll-mt-4 space-y-4">
-            <div className="flex items-center justify-between px-1">
-              <div>
-                <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-[-0.01em] flex items-center gap-2">
-                  <Calendar className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-                  Lịch dạy trong tuần
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  Lịch phân ca giảng dạy theo các ngày trong tuần của học sinh đã đăng ký.
-                </p>
-              </div>
-              <Link href="/admin/teaching-schedule">
-                <Button variant="outline" size="sm" className="rounded-full bg-white/50 dark:bg-slate-800/50 backdrop-blur-sm border-slate-200 dark:border-slate-700 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40">
-                  Quản lý Ca dạy
-                  <ArrowUpRight className="h-3.5 w-3.5 ml-1" />
-                </Button>
-              </Link>
-            </div>
-
             <div className="rounded-[2.5rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-5 sm:p-7 space-y-6">
+              <AdminCardHeader title="Lịch dạy trong tuần" icon={<Calendar />} divided
+                description={<>Lịch phân ca giảng dạy theo các ngày trong tuần của học sinh đã đăng ký.</>} actions={
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/admin/teaching-schedule">Quản lý ca dạy <ArrowUpRight className="size-4" aria-hidden /></Link>
+                </Button>
+              } />
 
               {/* Horizontal day strip can be swiped on touch screens. */}
               <div className="flex snap-x snap-mandatory touch-pan-x gap-1.5 overflow-x-auto overscroll-x-contain rounded-[1.25rem] border border-black/[0.04] bg-slate-100/80 p-1.5 shadow-inner scroll-smooth no-scrollbar dark:border-white/5 dark:bg-[#121214]/80 sm:gap-2 sm:rounded-[1.75rem] sm:p-2">
@@ -630,25 +619,13 @@ export default function AdminDashboardPage() {
 
           {/* Section 2: Registered System Students List with Session Count from /admin/schedule */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between px-1">
-              <div>
-                <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-[-0.01em] flex items-center gap-2">
-                  <Users className="h-5 w-5 text-[#0066cc] dark:text-blue-400" />
-                  Học sinh trong hệ thống & Số buổi học
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  Dữ liệu ghi nhận số buổi dạy thực tế (tháng {summary.currentMonth}) và ca đăng ký tuần.
-                </p>
-              </div>
-              <Link href="/admin/schedule">
-                <Button variant="outline" size="sm" className="rounded-full bg-white/50 dark:bg-slate-800/50 backdrop-blur-sm border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#0066cc] hover:bg-blue-50 dark:hover:bg-blue-950/40">
-                  Chi tiết Lịch dạy
-                  <ArrowUpRight className="h-3.5 w-3.5 ml-1" />
-                </Button>
-              </Link>
-            </div>
-
             <div className="rounded-[2.5rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-5 sm:p-7 space-y-5">
+              <AdminCardHeader title="Học sinh và số buổi học" icon={<Users />} divided
+                description={<>Dữ liệu ghi nhận số buổi dạy thực tế (tháng {summary.currentMonth}) và ca đăng ký tuần.</>} actions={
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/admin/schedule">Chi tiết lịch dạy <ArrowUpRight className="size-4" aria-hidden /></Link>
+                </Button>
+              } />
               {isLoadingStats ? (
                 <div className="py-10 text-center text-slate-400 text-sm animate-pulse">Đang nạp danh sách học sinh...</div>
               ) : studentsList.length === 0 ? (
@@ -764,20 +741,12 @@ export default function AdminDashboardPage() {
 
           {/* Quick Assignment List Card */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between px-1">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-[-0.01em] flex items-center gap-2">
-                <FileText className="h-5 w-5 text-amber-500" />
-                Bài tập gần đây
-              </h2>
-              <Link href="/admin/assignments">
-                <Button variant="ghost" size="sm" className="text-xs font-semibold text-[#0066cc] dark:text-blue-400 hover:bg-blue-500/10 rounded-full">
-                  Xem tất cả
-                  <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
-                </Button>
-              </Link>
-            </div>
-
             <div className="rounded-[2.5rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-3">
+              <AdminCardHeader title="Bài tập gần đây" icon={<FileText />} divided actions={
+                <Button asChild variant="ghost" size="sm">
+                  <Link href="/admin/assignments">Xem tất cả <ChevronRight className="size-4" aria-hidden /></Link>
+                </Button>
+              } />
               {isAssignmentsLoading ? (
                 <div className="py-8 text-center text-slate-400 text-sm animate-pulse">Đang nạp bài tập...</div>
               ) : assignments.length === 0 ? (

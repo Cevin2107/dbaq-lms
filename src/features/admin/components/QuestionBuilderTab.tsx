@@ -1,4 +1,5 @@
 import React, { startTransition, useCallback, useEffect, useRef, useState } from "react";
+import { AdminCardHeader } from "./AdminCardHeader";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -248,21 +249,12 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
 
   return (
     <div className="space-y-6">
-      <div className="relative overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 p-5 sm:p-7 rounded-[2.5rem] shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)]">
-        <div className="space-y-1">
-          <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">Bộ câu hỏi bài tập</h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Sắp xếp, chỉnh sửa và tạo câu hỏi cho bài tập này. 
-            {questions.length > 0 && (
-              <span className="font-bold text-[#0066cc] dark:text-blue-400 block sm:inline">
-                {" "}({countActualQuestions(questions)} câu hỏi, {questions.length - countActualQuestions(questions)} ghi chú)
-              </span>
-            )}
-          </p>
-          {syncingImport && <p role="status" className="text-xs text-[#0066cc] dark:text-blue-300">Đang cập nhật danh sách câu hỏi…</p>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {isSelectionMode ? (
+      <AdminCardHeader title={isQuiz ? "Bộ câu hỏi Quiz" : "Bộ câu hỏi bài tập"} icon={isQuiz ? <Zap /> : <Settings2 />}
+        className="rounded-[2rem] border border-white/80 bg-white/80 p-5 shadow-sm backdrop-blur-xl dark:border-white/10 dark:bg-[#18181b]/80 sm:p-6"
+        description={<>
+          <p>{countActualQuestions(questions)} câu hỏi · {questions.length - countActualQuestions(questions)} ghi chú</p>
+          {syncingImport && <p role="status" className="mt-1 text-[#0066cc] dark:text-blue-300">Đang cập nhật danh sách câu hỏi…</p>}
+        </>} actions={isSelectionMode ? (
             <>
               <Button variant="outline" size="sm" onClick={() => { setIsSelectionMode(false); setSelectedIds(new Set()); }} className="rounded-full text-xs font-semibold px-4 py-2">
                  Hủy
@@ -295,16 +287,13 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
                 {isQuiz ? <Zap className="h-4 w-4" /> : <Settings2 className="h-4 w-4" />} Nhập bộ câu hỏi
               </Button>
             </>
-          )}
-        </div>
-      </div>
+          )} />
 
       {groupOrder && (
         <section id="question-order-settings" aria-label="Thứ tự nhóm câu hỏi" className="space-y-4 rounded-[2rem] border border-slate-200 bg-white/80 p-4 backdrop-blur-xl dark:border-white/10 dark:bg-[#1d1d1f] sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-semibold">Thứ tự nhóm câu hỏi</h3>
+          <AdminCardHeader title="Thứ tự nhóm câu hỏi" heading="h3" icon={<ArrowDownUp />} divided actions={
             <Button variant="ghost" size="sm" disabled={reordering} onClick={() => setGroupOrder(availableGroups)}>Thứ tự mặc định</Button>
-          </div>
+          } />
           {questions.some((question) => question.type === "section") && <p className="text-sm text-slate-600 dark:text-slate-300">
             Sắp xếp bên trong từng phần để giữ các câu hỏi cùng đoạn văn.
           </p>}

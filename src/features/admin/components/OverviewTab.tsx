@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -326,17 +327,8 @@ export function OverviewTab({ assignmentId, initialData, initialQuestions = [] }
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <form onSubmit={handleSave} className="min-w-0">
           <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.04)] overflow-hidden">
-            <div className="flex flex-col gap-3 border-b border-slate-100 dark:border-white/5 p-6 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">Tổng quan & Cài đặt</h2>
-                  {statusBadge}
-                </div>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Điều chỉnh thông tin hiển thị, thời gian làm bài và cách tính điểm.
-                </p>
-              </div>
-            </div>
+            <AdminCardHeader title="Tổng quan và cài đặt" icon={<Layers3 />} divided className="px-6 pt-5 sm:px-8"
+              badge={statusBadge} description="Điều chỉnh thông tin hiển thị, thời gian làm bài và cách tính điểm." />
 
             <div className="space-y-6 p-6 sm:p-8">
               <section>
@@ -737,17 +729,8 @@ export function OverviewTab({ assignmentId, initialData, initialQuestions = [] }
 
         <aside className="space-y-4">
           <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.04)] overflow-hidden">
-            <div className="border-b border-slate-100 dark:border-white/5 p-5">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-500/10 text-[#0066cc] dark:text-blue-400">
-                  <BarChart3 className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Thống kê nhanh</h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Dữ liệu nộp bài thời gian thực.</p>
-                </div>
-              </div>
-            </div>
+            <AdminCardHeader title="Thống kê nhanh" icon={<BarChart3 />} divided className="px-5 pt-5"
+              description="Dữ liệu nộp bài thời gian thực." />
 
             {analyticsLoading ? (
               <div className="space-y-3 p-5">

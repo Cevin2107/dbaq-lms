@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import DatabaseCleanupModal from "./DatabaseCleanupModal";
-import { HardDrive, Trash2, RefreshCw, AlertCircle } from "lucide-react";
+import { HardDrive, Trash2, RefreshCw } from "lucide-react";
+import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
+import { Button } from "@/components/ui/Button";
 
 interface DatabaseSizeInfo {
   used_bytes: number;
@@ -53,12 +55,7 @@ export default function DatabaseSizeCard() {
   if (loading) {
     return (
       <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-xl bg-blue-500/10 dark:bg-blue-500/20 text-[#0066cc] dark:text-blue-400 flex items-center justify-center">
-            <HardDrive className="h-4 w-4" />
-          </div>
-          <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Dung lượng Database</h3>
-        </div>
+        <AdminCardHeader title="Dung lượng cơ sở dữ liệu" icon={<HardDrive />} divided />
         <div className="h-3 w-full animate-pulse rounded-full bg-slate-200/80 dark:bg-slate-700/60" />
         <p className="text-xs text-slate-400 dark:text-slate-500">Đang kiểm tra dung lượng lưu trữ...</p>
       </div>
@@ -68,21 +65,9 @@ export default function DatabaseSizeCard() {
   if (error || !sizeInfo) {
     return (
       <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 flex items-center justify-center">
-              <AlertCircle className="h-4 w-4" />
-            </div>
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Dung lượng Database</h3>
-          </div>
-          <button
-            onClick={fetchDatabaseSize}
-            className="p-1.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-slate-500 transition-colors"
-            title="Thử lại"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </button>
-        </div>
+        <AdminCardHeader title="Dung lượng cơ sở dữ liệu" icon={<HardDrive />} divided actions={
+          <Button type="button" variant="outline" size="sm" onClick={fetchDatabaseSize}><RefreshCw className="size-4" /> Thử lại</Button>
+        } />
         <p className="text-xs text-red-600 dark:text-red-400">{error || "Lỗi tải dữ liệu"}</p>
       </div>
     );
@@ -108,31 +93,11 @@ export default function DatabaseSizeCard() {
   return (
     <>
       <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-xl bg-blue-500/10 dark:bg-blue-500/20 text-[#0066cc] dark:text-blue-400 flex items-center justify-center">
-              <HardDrive className="h-4 w-4" />
-            </div>
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Dung lượng Database</h3>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowCleanup(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/15 border border-red-500/20 rounded-full transition-all duration-200 active:scale-95"
-              title="Dọn dẹp database"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Dọn dẹp</span>
-            </button>
-            <button
-              onClick={fetchDatabaseSize}
-              className="p-1.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 transition-colors active:scale-95"
-              title="Làm mới"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
+        <AdminCardHeader title="Dung lượng cơ sở dữ liệu" icon={<HardDrive />} divided actions={<>
+          <Button type="button" variant="outline" size="sm" onClick={fetchDatabaseSize}><RefreshCw className="size-4" /> Làm mới</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => setShowCleanup(true)}
+            className="text-red-700 dark:text-red-300"><Trash2 className="size-4" /> Dọn dẹp</Button>
+        </>} />
 
         <div>
           <div className="flex items-baseline justify-between mb-2">

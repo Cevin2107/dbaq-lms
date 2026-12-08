@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
+import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import { Button } from "@/components/ui/Button";
 import {
   DAYS, type Shift, type AvailableSchedule, type StudentLimit, type StudentRegistration, type RegistrationMove,
@@ -342,19 +343,14 @@ export function RegistrationCalendar({
 
   return (
     <section aria-labelledby="registration-calendar-title" className="min-w-0 space-y-4 rounded-[2rem] border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1d1d1f] sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="registration-calendar-title" className="text-xl font-bold tracking-tight">Lịch tuần</h2>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{schedules.length - freeSlots} ca đã đặt · {freeSlots} ca trống</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={disabled || !students.length} onClick={onOpenProxy}>Đăng ký hộ</Button>
-          <Button variant="brand" disabled={disabled || !freeSlots || !students.length}
+      <AdminCardHeader titleId="registration-calendar-title" title="Lịch tuần" icon={<CalendarDays />}
+        description={<>{schedules.length - freeSlots} ca đã đặt · {freeSlots} ca trống</>} actions={<>
+          <Button variant="outline" size="sm" disabled={disabled || !students.length} onClick={onOpenProxy}>Đăng ký hộ</Button>
+          <Button variant="brand" size="sm" disabled={disabled || !freeSlots || !students.length}
             onClick={() => openEditor({ studentId: filter, day: today >= 2 ? today : 2, scheduleId: "" })}>
             <Plus className="size-4" /> Thêm lịch học
           </Button>
-        </div>
-      </div>
+        </>} />
 
       <div className="grid grid-cols-2 gap-2 border-y border-slate-200 py-3 dark:border-white/10 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,1fr)_auto]">
         <select aria-label="Xem lịch học sinh" value={filter} onChange={(e) => onFilterChange(e.target.value)} className={selectStyle + " col-span-2 min-w-0 sm:col-span-1"}>

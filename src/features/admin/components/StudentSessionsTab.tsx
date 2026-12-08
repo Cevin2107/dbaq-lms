@@ -6,6 +6,8 @@ import { formatVietnamTime } from "@/utils/date";
 import { getSessionDurationSeconds } from "@/lib/sessionTime";
 import { useToast } from "@/components/ui/Toast";
 import { PanelLoading } from "@/components/ui/PanelLoading";
+import { Button } from "@/components/ui/Button";
+import { AdminCardHeader } from "./AdminCardHeader";
 import { StudentWorkReview } from "./StudentWorkReview";
 import { studentReviewKey } from "./useStudentReview";
 import { 
@@ -159,23 +161,9 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
       {/* Header Section - Glassmorphism */}
       <div className="relative overflow-hidden rounded-[2.5rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.5)] p-5 sm:p-7">
         <div className="relative flex flex-col gap-4">
-          <div className="flex-1">
-            <div className="flex items-center gap-2.5 mb-1.5 flex-wrap">
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#1d1d1f] dark:text-white tracking-tight">
-                Danh sách bài nộp & Phiên làm bài
-              </h2>
-              <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold shadow-xs ${
-                sessions.length > 0 
-                  ? 'bg-blue-500/10 text-[#0066cc] dark:text-blue-300 border border-blue-500/20'
-                  : 'bg-slate-200/50 dark:bg-white/10 text-slate-500'
-              }`}>
-                {filteredSessions.length} phiên
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-              <button type="button" className="font-medium hover:underline" onClick={() => refetch()}>Làm mới phiên làm bài</button>
-            </div>
-          </div>
+          <AdminCardHeader title="Danh sách bài nộp và phiên làm bài" icon={<FileText />} divided
+            description={<>{filteredSessions.length} phiên</>}
+            actions={<Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>Làm mới phiên làm bài</Button>} />
 
           <div className="flex flex-col sm:flex-row gap-2">
             <select value={sessionFilter} onChange={(event) => setSessionFilter(event.target.value)} aria-label="Trạng thái phiên làm bài" className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-white/10 dark:bg-[#1d1d1f]">

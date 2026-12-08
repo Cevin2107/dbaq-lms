@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import {
   Calendar,
   DollarSign,
@@ -157,18 +158,9 @@ export function Overview({ onOpenSettings, refreshKey }: OverviewProps) {
   return (
     <div className="space-y-6">
       {/* Month Navigator Toolbar */}
-      <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 p-5 shadow-[0_4px_24px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="p-3 rounded-2xl bg-blue-500/10 text-[#0066cc] dark:text-blue-400">
-            <BarChart3 className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">Thống kê Tổng quan</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Xem báo cáo tổng hợp theo từng tháng và năm</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+      <div className="rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 p-5 shadow-[0_4px_24px_rgba(0,0,0,0.04)]">
+        <AdminCardHeader title="Thống kê tổng quan" icon={<BarChart3 />}
+          description="Xem báo cáo tổng hợp theo từng tháng và năm." actions={
           <div className="flex items-center gap-1.5 bg-slate-100/80 dark:bg-white/[0.05] p-1.5 rounded-full border border-slate-200/80 dark:border-white/10">
             <button
               onClick={handlePrevMonth}
@@ -188,7 +180,7 @@ export function Overview({ onOpenSettings, refreshKey }: OverviewProps) {
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
-        </div>
+        } />
       </div>
 
       {/* Overall Metric Cards */}
@@ -217,17 +209,8 @@ export function Overview({ onOpenSettings, refreshKey }: OverviewProps) {
 
       {/* Per-Student Breakdown */}
       <div className="p-6 sm:p-8 rounded-[2.25rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.04)] space-y-6">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-white/5">
-          <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2.5 text-base">
-            <div className="p-2 rounded-xl bg-blue-500/10 text-[#0066cc] dark:text-blue-400">
-              <TrendingUp className="w-4 h-4" />
-            </div>
-            <span>Thống kê theo từng học sinh ({getMonthName(selectedMonth)})</span>
-          </h3>
-          <span className="text-xs font-bold px-3 py-1 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300">
-            {studentStats.length} học sinh có buổi
-          </span>
-        </div>
+        <AdminCardHeader title="Thống kê theo từng học sinh" icon={<TrendingUp />} divided
+          description={<>{getMonthName(selectedMonth)} · {studentStats.length} học sinh có buổi</>} />
 
         {studentStats.length === 0 ? (
           <div className="py-12 text-center text-slate-400 text-xs italic border border-dashed border-slate-200 dark:border-white/10 rounded-2xl">

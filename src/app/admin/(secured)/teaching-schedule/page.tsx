@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import {
   Clock,
   Plus,
@@ -494,13 +495,9 @@ export default function TeachingSchedulePage() {
 
       {workspace === "students" && (
         <section aria-labelledby="registration-students" className={panelStyle}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 id="registration-students" className="text-xl font-bold tracking-tight">Học sinh</h2>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{totalRegisteredStudents}/{studentLimits.length} học sinh đã có lịch</p>
-            </div>
-            <Button variant="outline" onClick={() => openProxy()} disabled={!studentLimits.length}><Edit2 className="size-4" /> Đăng ký hộ</Button>
-          </div>
+          <AdminCardHeader titleId="registration-students" title="Học sinh" icon={<Users />} divided
+            description={<>{totalRegisteredStudents}/{studentLimits.length} học sinh đã có lịch</>}
+            actions={<Button variant="outline" size="sm" onClick={() => openProxy()} disabled={!studentLimits.length}><Edit2 className="size-4" /> Đăng ký hộ</Button>} />
           <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]">
             <input type="search" aria-label="Tìm học sinh" placeholder="Tìm tên học sinh" value={studentSearchTerm}
               onChange={(e) => setStudentSearchTerm(e.target.value)} className={fieldStyle} />
@@ -559,15 +556,8 @@ export default function TeachingSchedulePage() {
       {workspace === "settings" && (
         <div className="space-y-5">
           <div className={panelStyle}>
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-                <Clock className="h-5 w-5 text-[#0066cc]" />
-                <span>Khung giờ ca học</span>
-              </h2>
-              <span className="text-xs font-semibold px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                {shifts.length} ca hiện có
-              </span>
-            </div>
+            <AdminCardHeader title="Khung giờ ca học" icon={<Clock />} divided className="mb-5"
+              badge={<span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-white/10 dark:text-slate-300">{shifts.length} ca</span>} />
 
             <div className="space-y-4 max-w-3xl">
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
@@ -630,20 +620,12 @@ export default function TeachingSchedulePage() {
           </div>
 
           <div className={panelStyle}>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-              <div>
-                <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-                  <Calendar className="h-5 w-5 text-indigo-600" />
-                  <span>Lịch mở đăng ký</span>
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                  Chọn những ngày và khung giờ học sinh được đăng ký.
-                </p>
-                {availabilityDirty && <p role="status" className="mt-1 text-sm text-amber-700 dark:text-amber-300">Lưu hoặc bỏ thay đổi lịch mở trước khi sửa khung giờ.</p>}
-              </div>
-
-              <div className="flex items-center gap-2.5 flex-wrap">
-                {availabilityDirty && <Button variant="ghost" disabled={saving} onClick={() => setAvailabilityDraft(null)}>Bỏ thay đổi</Button>}
+            <AdminCardHeader title="Lịch mở đăng ký" icon={<Calendar />} divided className="mb-5"
+              description={<>
+                <p>Chọn những ngày và khung giờ học sinh được đăng ký.</p>
+                {availabilityDirty && <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">Lưu hoặc bỏ thay đổi lịch mở trước khi sửa khung giờ.</p>}
+              </>} actions={<>
+                {availabilityDirty && <Button variant="ghost" size="sm" disabled={saving} onClick={() => setAvailabilityDraft(null)}>Bỏ thay đổi</Button>}
                 <Button
                   variant="outline"
                   size="sm"
@@ -663,15 +645,15 @@ export default function TeachingSchedulePage() {
                   Bỏ chọn tất cả
                 </Button>
                 <Button
+                  variant="brand"
+                  size="sm"
                   onClick={handleSaveAvailability}
                   disabled={saving || !availabilityDirty}
-                  className="rounded-full bg-[#0066cc] hover:bg-[#005bb5] text-white shadow-lg shadow-blue-500/20 px-5 text-xs font-bold"
                 >
                   {saving ? <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
                   Lưu lịch mở
                 </Button>
-              </div>
-            </div>
+              </>} />
 
             {shifts.length === 0 ? (
               <p className="text-slate-500 text-center py-8 text-sm">Chưa có ca học nào. Vui lòng thêm ca học ở khối trên trước.</p>
@@ -738,15 +720,12 @@ export default function TeachingSchedulePage() {
             )}
           </div>
           <section className={panelStyle} aria-labelledby="registration-google">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 id="registration-google" className="text-lg font-semibold">Google Calendar</h2>
-                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Đồng bộ toàn bộ lịch đã đăng ký cho tháng hiện tại.</p>
-              </div>
-              <Button variant="outline" onClick={handleApplyCurrentMonth} loading={applyingMonth} disabled={!totalRegisteredSlots}>
-                <CalendarSync className="size-4" /> Đồng bộ tháng này
-              </Button>
-            </div>
+            <AdminCardHeader titleId="registration-google" title="Google Calendar" icon={<CalendarSync />}
+              description="Đồng bộ toàn bộ lịch đã đăng ký cho tháng hiện tại." actions={
+                <Button variant="outline" size="sm" onClick={handleApplyCurrentMonth} loading={applyingMonth} disabled={!totalRegisteredSlots}>
+                  <CalendarSync className="size-4" /> Đồng bộ tháng này
+                </Button>
+              } />
           </section>
         </div>
       )}

@@ -1,6 +1,7 @@
 "use client";
 
 import DatabaseSizeCard from "@/components/DatabaseSizeCard";
+import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/Card";
@@ -153,15 +154,8 @@ export default function SettingsPage() {
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-2">
           {/* Change Password Card */}
           <div id="password" className="scroll-mt-4 rounded-[2rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.04)] p-6 sm:p-8">
-            <div className="flex items-center gap-3.5 mb-6 pb-4 border-b border-slate-100 dark:border-white/5">
-              <div className="p-3 rounded-2xl bg-blue-500/10 dark:bg-blue-500/20 text-[#0066cc] dark:text-blue-400">
-                <KeyRound className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-[-0.01em]">Đổi mật khẩu</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Dùng mật khẩu hiện tại để xác nhận thay đổi.</p>
-              </div>
-            </div>
+            <AdminCardHeader title="Đổi mật khẩu" icon={<KeyRound />} divided className="mb-6"
+              description="Dùng mật khẩu hiện tại để xác nhận thay đổi." />
 
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
@@ -224,17 +218,8 @@ export default function SettingsPage() {
 
           {/* Passkey Fingerprint Card */}
           <div id="passkeys" className="scroll-mt-4 rounded-[2rem] bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border border-white/80 dark:border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.04)] p-6 sm:p-8">
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-white/5">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-[-0.01em]">Thiết bị Passkey</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Đăng ký thiết bị để đăng nhập nhanh tức thì bằng TouchID / Windows Hello / FaceID.
-                </p>
-              </div>
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-                <Fingerprint className="h-6 w-6" />
-              </div>
-            </div>
+            <AdminCardHeader title="Thiết bị Passkey" icon={<Fingerprint />} divided
+              description="Đăng ký thiết bị để đăng nhập bằng Touch ID, Windows Hello hoặc Face ID." />
 
             <div className="mt-5 space-y-4">
               <div>
