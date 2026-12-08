@@ -23,7 +23,10 @@ import {
 import clsx from "clsx";
 import Link from "next/link";
 import { ExitWorkDialog } from "@/features/assignments/components/ExitWorkDialog";
-import { saveWorkDraft, useExitWork } from "@/features/assignments/hooks/useExitWork";
+import { useExitWork } from "@/features/assignments/hooks/useExitWork";
+import { restoreWorkDraft, saveWorkDraft, useDraftSync } from "@/features/assignments/hooks/useDraftSync";
+import { readDraftFields, type DraftFields } from "@/lib/workDraft";
+import { AutoSaveIndicator } from "@/components/AutoSaveIndicator";
 import { useExitTracker } from "@/features/assignments/hooks/useExitTracker";
 import { useAssignmentTimer } from "@/features/assignments/hooks/useAssignmentTimer";
 
@@ -33,12 +36,13 @@ interface Props {
   initialStudentName?: string;
 }
 
-async function requestQuizFeedback(sessionId: string, answer?: { questionId: string; choice: string }) {
+async function requestQuizFeedback(sessionId: string, answer?: { questionId: string; choice: string }, keepalive = false) {
   const response = await fetch(`/api/student-sessions/${sessionId}/quiz-feedback`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(answer ?? {}),
     signal: AbortSignal.timeout(6000),
+    keepalive,
   });
   if (!response.ok) throw new Error("Quiz feedback unavailable");
   return await response.json() as { selected: string | null; feedback: Record<string, string> };
@@ -156,14 +160,65 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   const answeredCount = Object.keys(answers).length;
 
   const draftKey = useMemo(() => `quiz-draft-${assignment.id}`, [assignment.id]);
-  const hasLoadedDraftRef = useRef(false);
+  const draftBaseline = useRef<DraftFields>({});
   const initializing = useRef(false);
-  const draftWrite = useRef<Promise<void>>(Promise.resolve());
-  const exitWork = useExitWork({ assignmentId: assignment.id, sessionId, draftKey, flushDraft: async () => {
-    await draftWrite.current;
-    if (!sessionId || !draftReady) throw new Error("Quiz session not ready");
-    await saveWorkDraft(sessionId, answers);
-  } });
+
+  // Audio effects
+  const playSound = useCallback((isCorrect: boolean) => {
+    if (!soundEnabled || typeof window === "undefined") return;
+    try {
+      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      if (isCorrect) {
+        osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
+        osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.1); // E5
+        osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.2); // G5
+        gain.gain.setValueAtTime(0.15, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.4);
+      } else {
+        osc.frequency.setValueAtTime(320, ctx.currentTime);
+        osc.frequency.setValueAtTime(240, ctx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.2, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.35);
+      }
+    } catch {
+      // AudioContext not allowed or not supported
+    }
+  }, [soundEnabled]);
+
+  const persistQuizDraft = useCallback(async (id: string, changes: DraftFields, keepalive: boolean) => {
+    if (!instantFeedback) return saveWorkDraft(id, changes, keepalive);
+    const confirmed: DraftFields = {};
+    for (const [questionId, choice] of Object.entries(changes)) {
+      try {
+        const { selected, feedback } = await requestQuizFeedback(id, { questionId, choice }, keepalive);
+        const saved = selected ?? choice;
+        confirmed[questionId] = saved;
+        if (saved !== choice) {
+          setAnswers((current) => current[questionId] === choice ? { ...current, [questionId]: saved } : current);
+        }
+        setFeedbacks((current) => ({ ...current, ...feedback }));
+        if (feedback[questionId]) playSound(saved === feedback[questionId]);
+      } catch (error) {
+        console.warn("Unable to load Quiz feedback:", error);
+        await saveWorkDraft(id, { [questionId]: choice }, keepalive);
+      }
+    }
+    return confirmed;
+  }, [instantFeedback, playSound]);
+
+  const draftSync = useDraftSync({
+    sessionId, draftKey, current: answers, baseline: draftBaseline, ready: draftReady, paused: submitting, persist: persistQuizDraft,
+  });
+  const exitWork = useExitWork({ assignmentId: assignment.id, sessionId, draftKey, flushDraft: () => draftSync.flush() });
 
   useExitTracker(draftReady ? sessionId : null, submitting || Boolean(exitWork.busy));
 
@@ -220,50 +275,20 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
         setSessionError(false);
         setSessionId(activeSessionId);
 
-        // Restore draft answers if available
-        if (activeSessionId && !hasLoadedDraftRef.current) {
-          hasLoadedDraftRef.current = true;
-          let loadedDraft: Record<string, string> = {};
-          try {
-            const draftRes = await fetch(`/api/student-sessions/${activeSessionId}/draft`, { signal: AbortSignal.timeout(6000) });
-            if (draftRes.ok) {
-              const draftData = await draftRes.json();
-              loadedDraft = Object.fromEntries(Object.entries(draftData.draftAnswers ?? {}).filter(
-                (entry): entry is [string, string] => entry[0] !== "__sessionMeta" && typeof entry[1] === "string",
-              ));
-            }
-          } catch (err) {
-            console.warn("Using local quiz draft", err);
+        const restored = await restoreWorkDraft(activeSessionId, draftKey, new AbortController().signal, true);
+        const loadedDraft = readDraftFields(restored.current);
+        draftBaseline.current = restored.baseline;
+        setAnswers(loadedDraft);
+        if (Object.keys(loadedDraft).length) {
+          if (instantFeedback) {
+            void requestQuizFeedback(activeSessionId).then(({ feedback }) => {
+              setFeedbacks((current) => ({ ...current, ...feedback }));
+            }).catch((error) => console.warn("Unable to restore Quiz feedback:", error));
           }
-          try {
-            const parsed = JSON.parse(localStorage.getItem(draftKey) ?? "null");
-            if (parsed?.answers && (!parsed.sessionId || parsed.sessionId === activeSessionId)) {
-              loadedDraft = { ...loadedDraft, ...parsed.answers };
-            }
-          } catch (err) {
-            console.warn("Unable to read local quiz draft", err);
-          }
-
-          if (loadedDraft && Object.keys(loadedDraft).length > 0) {
-            setAnswers(loadedDraft);
-
-            if (instantFeedback) {
-              void requestQuizFeedback(activeSessionId).then(({ feedback }) => {
-                setFeedbacks((current) => ({ ...current, ...feedback }));
-              }).catch((error) => console.warn("Unable to restore Quiz feedback:", error));
-            }
-
-            // Jump to the first question that hasn't been answered yet
-            const firstUnansweredIndex = preparedQuestions.findIndex((q) => !loadedDraft?.[q.id]);
-            if (firstUnansweredIndex !== -1) {
-              setCurrentIndex(firstUnansweredIndex);
-            } else {
-              // If all were answered, go to the last question
-              setCurrentIndex(Math.max(0, preparedQuestions.length - 1));
-            }
-          }
-          setDraftReady(true);
+          const firstUnansweredIndex = preparedQuestions.findIndex((question) => !loadedDraft[question.id]);
+          setCurrentIndex(firstUnansweredIndex === -1 ? Math.max(0, preparedQuestions.length - 1) : firstUnansweredIndex);
         }
+        setDraftReady(true);
       } catch (err) {
         console.error("Failed to init or resume session:", err);
         setSessionError(true);
@@ -328,36 +353,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     }
   }, [timeUp, readyToWork, answers, handleFinish, exitWork.busy]);
 
-  // Audio effects
-  const playSound = (isCorrect: boolean) => {
-    if (!soundEnabled || typeof window === "undefined") return;
-    try {
-      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
 
-      if (isCorrect) {
-        osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
-        osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.1); // E5
-        osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.2); // G5
-        gain.gain.setValueAtTime(0.15, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.4);
-      } else {
-        osc.frequency.setValueAtTime(320, ctx.currentTime);
-        osc.frequency.setValueAtTime(240, ctx.currentTime + 0.15);
-        gain.gain.setValueAtTime(0.2, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.35);
-      }
-    } catch {
-      // AudioContext not allowed or not supported
-    }
-  };
 
   // Cleanup auto-advance timer on unmount
   useEffect(() => {
@@ -396,29 +392,6 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
     const nextAnswers = { ...answers, [currentQ.id]: originalLetter };
     setAnswers(nextAnswers);
-
-    // Save draft locally and to server immediately
-    try {
-      localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers: nextAnswers }));
-      if (sessionId) {
-        draftWrite.current = draftWrite.current.then(async () => {
-          if (instantFeedback) {
-            try {
-              const { selected, feedback } = await requestQuizFeedback(sessionId, { questionId: currentQ.id, choice: originalLetter });
-              if (selected && selected !== originalLetter) {
-                setAnswers((current) => ({ ...current, [currentQ.id]: selected }));
-              }
-              setFeedbacks((current) => ({ ...current, ...feedback }));
-              if (feedback[currentQ.id]) playSound((selected ?? originalLetter) === feedback[currentQ.id]);
-              return;
-            } catch (error) {
-              console.warn("Unable to load Quiz feedback:", error);
-            }
-          }
-          await saveWorkDraft(sessionId, { [currentQ.id]: originalLetter });
-        }).catch((cause) => console.warn("Unable to sync quiz draft", cause));
-      }
-    } catch {}
 
     // Auto advance if configured
     if (quizConfig.autoAdvance) {
@@ -490,6 +463,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   return (
     <div className="min-h-screen flex flex-col bg-[#f5f5f7] dark:bg-[#000000] text-slate-900 dark:text-slate-100 transition-colors">
       {/* Top Navbar */}
+      <AutoSaveIndicator {...draftSync} />
       <header className="sticky top-0 z-40 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border-b border-black/5 dark:border-white/10 px-4 sm:px-6 py-3.5 transition-all">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-4">
           {/* Left: Quiz Info */}

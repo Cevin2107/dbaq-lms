@@ -4,17 +4,6 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/Toast";
 
-export async function saveWorkDraft(sessionId: string, answers: Record<string, string>) {
-  if (!Object.keys(answers).length) return;
-  const response = await fetch(`/api/student-sessions/${sessionId}/draft`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ draftAnswers: answers }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new Error(`Draft save failed (${response.status})`);
-}
-
 export function useExitWork({ assignmentId, sessionId, draftKey, flushDraft }: {
   assignmentId: string;
   sessionId: string | null;

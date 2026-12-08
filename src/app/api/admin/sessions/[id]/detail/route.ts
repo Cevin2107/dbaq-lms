@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAdminAuth } from "@/lib/adminAuth";
 import { createClient } from "@supabase/supabase-js";
 import { getSessionDurationSeconds, getSessionPresenceRemainingMs, getSessionPresenceStatus } from "@/lib/sessionTime";
+import { countDraftAnswers, splitWorkDraft } from "@/lib/workDraft";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -59,13 +60,14 @@ export async function GET(
     if (questionsError) throw questionsError;
 
     const draftAnswers = session.draft_answers || {};
+    const { answers, essayImages } = splitWorkDraft(draftAnswers);
     const now = Date.now();
     const durationSeconds = getSessionDurationSeconds(session, now);
     const status = getSessionPresenceStatus(session, now);
 
     // Map câu hỏi với draft answers
     const questionDetails = (questions || []).map((q: { id: string; order: number; type: string; content: string; choices?: string[]; answer_key?: string; points: number; image_url?: string; sub_questions?: unknown }) => {
-      const studentAnswer = draftAnswers[q.id] || null;
+      const studentAnswer = answers[q.id] || null;
       let isCorrect: boolean | null = null;
       if (studentAnswer && q.answer_key) {
         if (q.type === "mcq") {
@@ -86,6 +88,7 @@ export async function GET(
         imageUrl: q.image_url,
         subQuestions: q.sub_questions || null,
         studentAnswer: studentAnswer,
+        studentImageUrl: q.type === "essay" ? essayImages[q.id] || undefined : undefined,
         isCorrect: isCorrect,
         pointsAwarded: 0,
       };
@@ -112,7 +115,7 @@ export async function GET(
         presenceRemainingMs: getSessionPresenceRemainingMs(session, now),
         exitCount: session.exit_count || 0,
         durationSeconds,
-        questionsAnswered: Object.keys(draftAnswers).filter(k => k !== "__sessionMeta").length,
+        questionsAnswered: countDraftAnswers(draftAnswers),
       },
       questions: questionDetails,
     });

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { packWorkDraft, splitWorkDraft } from "@/lib/workDraft";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -12,10 +13,12 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const { draftAnswers, reset } = body;
+    const { draftAnswers, draftImages = {}, reset } = body;
 
     if (!draftAnswers || typeof draftAnswers !== "object" || Array.isArray(draftAnswers) ||
-        Object.values(draftAnswers).some((value) => typeof value !== "string")) {
+        Object.values(draftAnswers).some((value) => typeof value !== "string") ||
+        !draftImages || typeof draftImages !== "object" || Array.isArray(draftImages) ||
+        Object.values(draftImages).some((value) => typeof value !== "string" || (value && !/^https?:\/\/\S+$/i.test(value)))) {
       return NextResponse.json({ error: "Invalid draft answers" }, { status: 400 });
     }
 
@@ -25,7 +28,7 @@ export async function PATCH(
 
     const { data, error } = await supabase.rpc("merge_student_draft", {
       p_session_id: id,
-      p_answers: draftAnswers,
+      p_answers: packWorkDraft(draftAnswers, draftImages),
       p_reset: reset === true,
     });
 
@@ -65,7 +68,8 @@ export async function GET(
       return NextResponse.json({ error: "Failed to load draft" }, { status: 500 });
     }
 
-    return NextResponse.json({ draftAnswers: data?.draft_answers || {} });
+    const { answers, essayImages } = splitWorkDraft(data?.draft_answers);
+    return NextResponse.json({ draftAnswers: answers, draftImages: essayImages });
   } catch (err) {
     console.error("Error in draft GET:", err);
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });

@@ -57,6 +57,7 @@ export const StudentWorkReviewPanel = memo(function StudentWorkReviewPanel({
   const [gradeNotice, setGradeNotice] = useState<{ text: string; error?: boolean } | null>(null);
 
   const answeredCountFromQuestions = questions.filter((q) => {
+    if (q.type === "essay" && q.studentImageUrl) return true;
     if (!q.studentAnswer || q.type === "section") return false;
     if (q.type === "true_false") {
       try {

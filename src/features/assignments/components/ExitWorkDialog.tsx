@@ -4,12 +4,11 @@ import { useEffect, useId, useRef } from "react";
 import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
-export function ExitWorkDialog({ answered, total, busy, error, hasImages, onClose, onExit }: {
+export function ExitWorkDialog({ answered, total, busy, error, onClose, onExit }: {
   answered: number;
   total: number;
   busy: "save" | "discard" | null;
   error: string;
-  hasImages?: boolean;
   onClose: () => void;
   onExit: (save: boolean) => void;
 }) {
@@ -42,7 +41,6 @@ export function ExitWorkDialog({ answered, total, busy, error, hasImages, onClos
           <p id={description} className="mt-1 text-sm text-slate-600 dark:text-slate-300">Đã hoàn thành {answered}/{total} câu. Bạn có thể lưu nháp để làm tiếp sau.</p>
         </div>
       </div>
-      {hasImages && <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">Ảnh đính kèm được giữ trên trình duyệt này.</p>}
       {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/55 dark:text-rose-200">{error}</p>}
       <div className="mt-5 grid gap-2">
         <Button variant="brand" type="button" disabled={Boolean(busy)} loading={busy === "save"} onClick={() => onExit(true)}>

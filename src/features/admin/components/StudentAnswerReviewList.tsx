@@ -24,6 +24,7 @@ export interface ReviewQuestion {
   points: number;
   imageUrl?: string;
   studentAnswer: string | null;
+  studentImageUrl?: string;
   isCorrect: boolean | null;
   pointsAwarded?: number;
   regradeSubAnswers?: Record<string, boolean>;
@@ -294,6 +295,7 @@ export function StudentAnswerReviewList({
 
           // ===== REGULAR QUESTION =====
           const hasAnswer = (() => {
+            if (q.type === "essay" && q.studentImageUrl) return true;
             if (q.studentAnswer === undefined || q.studentAnswer === null || q.studentAnswer === "") return false;
             if (q.type === "true_false") {
               try {
@@ -997,7 +999,7 @@ export function StudentAnswerReviewList({
                       </div>
                     )}
                   </div>
-                ) : q.type === "essay" && q.studentAnswer ? (
+                ) : q.type === "essay" && (q.studentAnswer || q.studentImageUrl) ? (
                   /* ===== ESSAY TYPE ===== */
                   <div className="mt-3 space-y-2.5">
                     <div className="p-3 sm:p-4 rounded-2xl bg-gradient-to-br from-indigo-50 to-violet-50 dark:from-indigo-900/20 dark:to-violet-900/20 border border-indigo-200/50 dark:border-indigo-800/30">
@@ -1005,9 +1007,11 @@ export function StudentAnswerReviewList({
                         <FileCheck className="h-3.5 w-3.5" />
                         Câu trả lời của học sinh
                       </p>
-                      <p className="text-sm text-indigo-900 dark:text-indigo-200 leading-relaxed bg-white/50 dark:bg-slate-900/30 p-3 rounded-xl border border-indigo-100/50 dark:border-indigo-800/20">
-                        <ReviewMath text={toMathRenderableText(q.studentAnswer || "")} />
-                      </p>
+                      {q.studentAnswer && <div className="text-sm text-indigo-900 dark:text-indigo-200 leading-relaxed bg-white/50 dark:bg-slate-900/30 p-3 rounded-xl border border-indigo-100/50 dark:border-indigo-800/20">
+                        <ReviewMath text={toMathRenderableText(q.studentAnswer)} />
+                      </div>}
+                      {q.studentImageUrl && <img src={q.studentImageUrl} alt="Ảnh bài làm của học sinh" loading="lazy"
+                        className="mt-2 max-h-96 max-w-full rounded-xl border border-indigo-100 object-contain dark:border-indigo-800/30" />}
                     </div>
 
                     {regradingMode && onSetAnswerPoints && (

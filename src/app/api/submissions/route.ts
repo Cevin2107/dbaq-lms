@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSessionDurationSeconds } from "@/lib/sessionTime";
+import { splitWorkDraft } from "@/lib/workDraft";
 
 function normalizeShortAnswer(value: string) {
   const answer = value.trim().toLowerCase();
@@ -40,7 +41,9 @@ export async function POST(req: Request) {
       if (!existing) return NextResponse.json({ error: "Phiên làm bài đã đóng." }, { status: 409 });
       return NextResponse.json({ submissionId: existing.id, score: existing.score });
     }
-    const answers = { ...session?.draft_answers, ...suppliedAnswers };
+    const savedDraft = splitWorkDraft(session?.draft_answers);
+    const answers = { ...savedDraft.answers, ...suppliedAnswers };
+    const submittedImages = essayImages ?? savedDraft.essayImages;
 
     const sessionAccumulated = session ? getSessionDurationSeconds(session, Date.parse(submittedAt)) : null;
     const finalDurationSeconds = sessionAccumulated ?? Math.max(0, Math.floor(Number(durationSeconds ?? 0)));
@@ -159,7 +162,7 @@ export async function POST(req: Request) {
       answersToInsert.push({
         question_id: q.id,
         answer: studentAnswer || "",
-        answer_image_url: (essayImages as Record<string, string> | undefined)?.[q.id] || null,
+        answer_image_url: submittedImages?.[q.id] || null,
         is_correct: (q.type === "mcq" || q.type === "short_answer" || q.type === "true_false") ? (isSkipped ? null : isCorrect) : null,
         points_awarded: pointsAwarded,
       });

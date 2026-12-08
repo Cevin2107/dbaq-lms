@@ -1,68 +1,43 @@
-'use client'
+"use client";
 
 import { useEffect, useState } from "react";
-import { Check, Loader2, WifiOff } from "lucide-react";
+import { Check, Cloud, WifiOff } from "lucide-react";
 
 interface AutoSaveIndicatorProps {
-  lastSaveTime: number | null;
+  lastCloudSave: number | null;
   isSaving: boolean;
-  isOnline?: boolean;
+  isOnline: boolean;
+  hasLocalDraft: boolean;
+  saveFailed: boolean;
+  pendingCloud: boolean;
 }
 
-export function AutoSaveIndicator({ lastSaveTime, isSaving, isOnline = true }: AutoSaveIndicatorProps) {
-  const [displayText, setDisplayText] = useState<string>(""); 
-  const [showIndicator, setShowIndicator] = useState(false);
+export function AutoSaveIndicator({ lastCloudSave, isSaving, isOnline, hasLocalDraft, saveFailed, pendingCloud }: AutoSaveIndicatorProps) {
+  const [recent, setRecent] = useState(false);
 
   useEffect(() => {
-    if (!isOnline) {
-      setDisplayText(lastSaveTime ? "Ngoại tuyến · Có bản nháp trên thiết bị" : "Đang ngoại tuyến");
-      setShowIndicator(true);
-      return;
-    }
+    if (!lastCloudSave) return;
+    setRecent(true);
+    const timeout = setTimeout(() => setRecent(false), 3500);
+    return () => clearTimeout(timeout);
+  }, [lastCloudSave]);
 
-    if (isSaving) {
-      setDisplayText("Đang lưu bài làm...");
-      setShowIndicator(true);
-      return;
-    }
-
-    if (lastSaveTime) {
-      setDisplayText("Đã lưu nháp trên thiết bị");
-      setShowIndicator(true);
-      
-      // Hide after 3 seconds
-      const timeout = setTimeout(() => {
-        setShowIndicator(false);
-      }, 3000);
-      
-      return () => clearTimeout(timeout);
-    }
-    setShowIndicator(false);
-  }, [isSaving, lastSaveTime, isOnline]);
-
-  if (!showIndicator) return null;
+  const warning = !isOnline || saveFailed;
+  const waiting = !warning && (isSaving || pendingCloud);
+  if (!warning && !waiting && !recent) return null;
+  const Icon = warning ? WifiOff : waiting ? Cloud : Check;
+  const message = warning
+    ? (!isOnline && !pendingCloud && !saveFailed) ? "Đang ngoại tuyến"
+      : hasLocalDraft ? "Có bản nháp trên máy này · Chưa đồng bộ" : "Chưa lưu được bản nháp"
+    : waiting ? "Đang lưu lên máy chủ…" : "Đã lưu nháp lên máy chủ";
 
   return (
-    <div className="fixed bottom-6 right-6 z-30 animate-slide-up">
-      <div className={`
-        flex items-center gap-2 px-4 py-2 rounded-full shadow-lg backdrop-blur-sm transition-all
-        ${!isOnline
-          ? 'bg-amber-50/95 border border-amber-200 text-amber-700 dark:bg-amber-950/90 dark:border-amber-800 dark:text-amber-300'
-          : isSaving 
-            ? 'bg-blue-50/95 border border-blue-200 text-blue-700 dark:bg-blue-950/90 dark:border-blue-800 dark:text-blue-300' 
-            : 'bg-emerald-50/95 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/90 dark:border-emerald-800 dark:text-emerald-300'
-        }
-      `}>
-        {!isOnline ? (
-          <WifiOff className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-        ) : isSaving ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Check className="h-4 w-4" />
-        )}
-        <span className="text-sm font-semibold">
-          {displayText}
-        </span>
+    <div role="status" className="pointer-events-none fixed inset-x-3 bottom-20 z-30 flex justify-end sm:inset-x-auto sm:bottom-6 sm:right-6">
+      <div className={`flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-semibold shadow-sm backdrop-blur-xl sm:text-sm ${warning
+        ? "border-amber-200 bg-amber-50/95 text-amber-900 dark:border-amber-800 dark:bg-amber-950/90 dark:text-amber-200"
+        : waiting ? "border-blue-200 bg-blue-50/95 text-blue-800 dark:border-blue-800 dark:bg-blue-950/90 dark:text-blue-200"
+          : "border-emerald-200 bg-emerald-50/95 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-200"}`}>
+        <Icon className="size-4 shrink-0" aria-hidden />{message}
       </div>
     </div>
   );

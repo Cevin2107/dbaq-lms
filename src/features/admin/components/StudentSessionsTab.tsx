@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@supabase/supabase-js";
 import { formatVietnamTime } from "@/utils/date";
 import { getSessionDurationSeconds } from "@/lib/sessionTime";
+import { countDraftAnswers } from "@/lib/workDraft";
 import { useToast } from "@/components/ui/Toast";
 import { PanelLoading } from "@/components/ui/PanelLoading";
 import { Button } from "@/components/ui/Button";
@@ -239,9 +240,7 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
             else if (score >= 4) scoreColorClass = "from-amber-500 to-orange-600";
             else scoreColorClass = "from-rose-500 to-red-600";
 
-            const questionsAnswered = s.draft_answers
-              ? Object.keys(s.draft_answers || {}).filter(k => k !== "__sessionMeta").length
-              : 0;
+            const questionsAnswered = countDraftAnswers(s.draft_answers);
 
             const cardBorderClass = isSubmitted 
               ? 'border-white/80 dark:border-white/10' 

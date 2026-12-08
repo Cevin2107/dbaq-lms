@@ -272,9 +272,9 @@ export async function GET(req: Request) {
     if (findIncomplete && studentName) {
       const { data: incompleteSessions, error } = await supabase
         .from("student_sessions")
-        .select("*")
+        .select("id, started_at")
         .eq("assignment_id", assignmentId)
-        .ilike("student_name", studentName.trim())  // Case-insensitive search
+        .ilike("student_name", studentName.trim().replace(/[\\%_]/g, "\\$&"))
         .in("status", ["active", "exited"])  // Tìm cả active và exited
         .is("submission_id", null)
         .order("started_at", { ascending: false })

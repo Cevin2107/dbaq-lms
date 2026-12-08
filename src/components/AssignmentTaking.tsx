@@ -14,7 +14,9 @@ import { AssignmentQuestion } from "@/components/AssignmentQuestion";
 import { useTheme } from "@/providers/ThemeProvider";
 import { Footer } from "@/components/Footer";
 import { ExitWorkDialog } from "@/features/assignments/components/ExitWorkDialog";
-import { saveWorkDraft, useExitWork } from "@/features/assignments/hooks/useExitWork";
+import { useExitWork } from "@/features/assignments/hooks/useExitWork";
+import { restoreWorkDraft, useDraftSync } from "@/features/assignments/hooks/useDraftSync";
+import { packWorkDraft, splitWorkDraft, type DraftFields } from "@/lib/workDraft";
 import { hasCompleteAnswer } from "@/features/assignments/assignmentStatus";
 
 interface Props {
@@ -44,17 +46,6 @@ const formatVietnamTime = (date: Date) => {
   return new Intl.DateTimeFormat('vi-VN', options).format(date);
 };
 
-function readDraftAnswers(value: unknown): Record<string, string> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] =>
-    entry[0] !== "__sessionMeta" && typeof entry[1] === "string"));
-}
-
-function changedAnswers(answers: Record<string, string>, baseline: string) {
-  const saved = JSON.parse(baseline) as Record<string, string>;
-  return Object.fromEntries(Object.entries(answers).filter(([id, answer]) => saved[id] !== answer));
-}
-
 export function AssignmentTaking({ assignment, questions: initialQuestions, initialStudentName }: Props) {
   const router = useRouter();
   const [studentName, setStudentName] = useState<string | null>(initialStudentName || null);
@@ -81,39 +72,17 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showMobileQuestionMap, setShowMobileQuestionMap] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
-  const [lastSaveTime, setLastSaveTime] = useState<number | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const [isOnline, setIsOnline] = useState(true);
   const { theme, toggleTheme } = useTheme();
   const questionsRef = useRef(questions);
-  const lastSyncedAnswersStr = useRef("{}");
-  const draftWrite = useRef<Promise<void>>(Promise.resolve());
+  const draftBaseline = useRef<DraftFields>({});
+  const [draftError, setDraftError] = useState(false);
+  const [draftRetry, setDraftRetry] = useState(0);
   const draftReady = sessionId !== null && sessionId === loadedDraftSession;
-
-  // Lắng nghe trạng thái kết nối mạng
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    setIsOnline(navigator.onLine);
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
-  }, []);
-
-  const exitWork = useExitWork({ assignmentId: assignment.id, sessionId, draftKey, flushDraft: async () => {
-    await draftWrite.current;
-    if (!sessionId || !draftReady) throw new Error("Work session not ready");
-    const pending = changedAnswers(answers, lastSyncedAnswersStr.current);
-    if (Object.keys(essayImages).length) {
-      localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers, essayImages, pending }));
-    }
-    await saveWorkDraft(sessionId, pending);
-    lastSyncedAnswersStr.current = JSON.stringify(answers);
-  } });
+  const draftFields = useMemo(() => packWorkDraft(answers, essayImages), [answers, essayImages]);
+  const draftSync = useDraftSync({
+    sessionId, draftKey, current: draftFields, baseline: draftBaseline, ready: draftReady, paused: hasSubmitted || submitting,
+  });
+  const exitWork = useExitWork({ assignmentId: assignment.id, sessionId, draftKey, flushDraft: () => draftSync.flush() });
   const isDark = theme === "dark";
 
   useEffect(() => {
@@ -218,104 +187,21 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
   useEffect(() => {
     if (!sessionId) return;
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 6000);
-    let disposed = false;
-    async function loadDraft() {
-      let local: Record<string, string> = {};
-      let localSynced = false;
-      let localImages: Record<string, string> = {};
-      let pending: Record<string, string> | undefined;
-      try {
-        const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
-        if (saved && (!saved.sessionId || saved.sessionId === sessionId)) {
-          local = readDraftAnswers(saved.answers);
-          localImages = readDraftAnswers(saved.essayImages);
-          localSynced = saved.synced === true;
-          if (saved.pending) pending = readDraftAnswers(saved.pending);
-        }
-      } catch (err) {
-        console.warn("Unable to read local assignment draft", err);
-      }
-      let restored = local;
-      let synced = localSynced ? local : pending
-        ? Object.fromEntries(Object.entries(local).filter(([id]) => !Object.hasOwn(pending, id)))
-        : {};
-      try {
-        const res = await fetch(`/api/student-sessions/${sessionId}/draft`, { signal: controller.signal, cache: "no-store" });
-        if (!res.ok) throw new Error(`Draft request failed (${res.status})`);
-        synced = readDraftAnswers((await res.json()).draftAnswers);
-        restored = { ...synced, ...(pending ?? (localSynced ? {} : local)) };
-      } catch (err) {
-        if (!disposed) console.warn("Using local assignment draft", err);
-      } finally {
-        window.clearTimeout(timeout);
-      }
-      if (disposed) return;
-      lastSyncedAnswersStr.current = JSON.stringify(synced);
-      setAnswers(restored);
-      setEssayImages(localImages);
+    setDraftError(false);
+    void restoreWorkDraft(sessionId, draftKey, controller.signal).then(({ baseline, current }) => {
+      if (controller.signal.aborted) return;
+      const restored = splitWorkDraft(current);
+      draftBaseline.current = baseline;
+      setAnswers(restored.answers);
+      setEssayImages(restored.essayImages);
       setLoadedDraftSession(sessionId);
-    }
-    void loadDraft();
-    return () => {
-      disposed = true;
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [sessionId, draftKey]);
-
-  useEffect(() => {
-    if (!draftReady || hasSubmitted || (!Object.keys(answers).length && !Object.keys(essayImages).length && lastSaveTime === null)) return;
-    try {
-      const pending = changedAnswers(answers, lastSyncedAnswersStr.current);
-      localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers, essayImages, pending, synced: !Object.keys(pending).length }));
-      setLastSaveTime(Date.now());
-    } catch (err) {
-      console.error("Local storage save error:", err);
-    }
-  }, [answers, essayImages, sessionId, draftKey, draftReady, hasSubmitted]);
-
-  useEffect(() => {
-    if (!draftReady || !sessionId || !isOnline || hasSubmitted || submitting || exitWork.busy) return;
-
-    const currentAnswersStr = JSON.stringify(answers);
-    if (currentAnswersStr === lastSyncedAnswersStr.current || !Object.keys(answers).length) return;
-    let disposed = false;
-    let timer: number;
-    const syncWithServer = () => {
-      draftWrite.current = draftWrite.current.then(async () => {
-        if (disposed) return;
-        const pending = changedAnswers(answers, lastSyncedAnswersStr.current);
-        if (!Object.keys(pending).length) return;
-        try {
-          setIsSaving(true);
-          const res = await fetch(`/api/student-sessions/${sessionId}/draft`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ draftAnswers: pending }),
-            signal: AbortSignal.timeout(10_000),
-          });
-          if (res.status === 409) return;
-          if (!res.ok) throw new Error(`Draft sync failed (${res.status})`);
-          lastSyncedAnswersStr.current = currentAnswersStr;
-          if (!disposed && !submitInFlight.current) {
-            localStorage.setItem(draftKey, JSON.stringify({ sessionId, answers, essayImages, synced: true }));
-          }
-        } catch (err) {
-          console.error("Sync draft error:", err);
-          if (!disposed) timer = window.setTimeout(syncWithServer, 5000);
-        } finally {
-          setIsSaving(false);
-        }
-      });
-    };
-
-    timer = window.setTimeout(syncWithServer, 1000);
-    return () => {
-      disposed = true;
-      window.clearTimeout(timer);
-    };
-  }, [answers, essayImages, draftKey, draftReady, sessionId, isOnline, hasSubmitted, submitting, exitWork.busy]);
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
+      console.warn("Unable to restore assignment draft:", error);
+      setDraftError(true);
+    });
+    return () => controller.abort();
+  }, [sessionId, draftKey, draftRetry]);
 
   // Đồng bộ realtime tức thì khi giáo viên/admin thay đổi câu hỏi, số câu, hình ảnh, đáp án...
   useEffect(() => {
@@ -496,7 +382,10 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
       )}
 
       <TabSwitchWarning />
-      <AutoSaveIndicator lastSaveTime={lastSaveTime} isSaving={isSaving} isOnline={isOnline} />
+      <AutoSaveIndicator {...draftSync} />
+      {draftError && <div role="alert" className="relative mx-auto mt-3 max-w-2xl rounded-2xl bg-amber-50 p-3 text-center text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        Chưa tải được bản nháp từ máy chủ. <button type="button" className="font-semibold underline" onClick={() => setDraftRetry((value) => value + 1)}>Thử lại</button>
+      </div>}
       
       {/* Top Navigation */}
       <div className={clsx(
@@ -571,7 +460,7 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
       </div>
 
       {exitWork.open && !submitting && <ExitWorkDialog answered={answeredCount} total={nonSectionQuestions.length}
-        busy={exitWork.busy} error={exitWork.error} hasImages={Object.keys(essayImages).length > 0}
+        busy={exitWork.busy} error={exitWork.error}
         onClose={exitWork.close} onExit={(save) => { void exitWork.exit(save); }} />}
 
       {showSubmitConfirm && (

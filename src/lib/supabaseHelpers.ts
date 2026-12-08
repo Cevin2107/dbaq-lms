@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { broadcastQuestionsUpdate } from "@/lib/broadcastQuestions";
 import { getSessionPresenceStatus } from "@/lib/sessionTime";
+import { countDraftAnswers } from "@/lib/workDraft";
 import { Assignment, Question, SubmissionSummary, StudentScheduleItem } from "./types";
 
 const getSupabaseClient = () => {
@@ -1027,7 +1028,7 @@ export async function fetchAllStudentsStats() {
       startedAt: session.started_at,
       lastActivityAt: session.last_activity_at,
       exitCount: session.exit_count || 0,
-      questionsAnswered: Object.keys(draftAnswers).filter(k => k !== "__sessionMeta").length,
+      questionsAnswered: countDraftAnswers(draftAnswers),
       draftAnswers: draftAnswers,
     });
   });
