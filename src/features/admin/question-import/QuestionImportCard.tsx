@@ -18,28 +18,29 @@ const optionCard = (selected: boolean) => selected
 
 const RichPreview = memo(MathText);
 
-function ContentEditor({ label, value, onChange, preferPreview = false, invalid = false }: {
-  label: string; value: string; onChange: (value: string) => void; preferPreview?: boolean; invalid?: boolean;
+function ContentEditor({ label, value, onChange, invalid = false }: {
+  label: string; value: string; onChange: (value: string) => void; invalid?: boolean;
 }) {
   const id = useId();
   const [editing, setEditing] = useState(false);
   const formatted = /[$\\]|\*\*|(?:^|\n)\s*\|/.test(value);
-  const showPreview = formatted && (preferPreview ? !editing : editing) && !invalid;
+  const showPreview = formatted && !editing;
   return <div className="min-w-0">
     <div className="flex flex-wrap items-center justify-between gap-1">
       {showPreview ? <p id={id} className="text-sm font-semibold">{label}</p>
         : <label htmlFor={id} className="text-sm font-semibold">{label}</label>}
-      {formatted && !invalid && <button type="button" aria-label={showPreview ? `Sửa ${label.toLowerCase()}` : `Xem định dạng ${label.toLowerCase()}`}
+      {formatted && <button type="button" aria-label={showPreview ? `Sửa ${label.toLowerCase()}` : `Xem định dạng ${label.toLowerCase()}`}
         onClick={() => setEditing(!editing)} className="min-h-8 rounded-full px-2 text-xs font-semibold text-[#0066cc] hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950/50">
         {showPreview ? "Sửa" : "Xem định dạng"}
       </button>}
     </div>
-    {showPreview ? <div aria-labelledby={id} className="mt-1 max-w-full overflow-x-auto break-words rounded-xl bg-slate-50 px-3 py-2.5 text-sm leading-relaxed dark:bg-white/5">
+    {showPreview ? <div aria-labelledby={id} className={cn("mt-1 max-w-full overflow-x-auto break-words rounded-xl bg-slate-50 px-3 py-2.5 text-sm leading-relaxed dark:bg-white/5",
+      invalid && "ring-1 ring-inset ring-rose-400 dark:ring-rose-500/70")}>
       <RichPreview text={value} />
     </div> : <textarea id={id} aria-invalid={invalid || undefined}
       className={cn(field, "block min-h-11 resize-y [field-sizing:content]", invalid && "border-rose-400 dark:border-rose-500/70")}
       rows={value.length > 160 ? 4 : 2} value={value} onChange={(event) => {
-        if (preferPreview) setEditing(true);
+        setEditing(true);
         onChange(event.target.value);
       }} />}
   </div>;
@@ -140,7 +141,7 @@ export const QuestionImportCard = memo(function QuestionImportCard({ question: q
                 .map(([type, label]) => <option key={type} value={type} disabled={quiz && type !== "mcq"}>{label}</option>)}
             </select>
           </label>}
-          <ContentEditor label="Nội dung câu hỏi" value={q.question} preferPreview invalid={invalid("nội dung câu hỏi")}
+          <ContentEditor label="Nội dung câu hỏi" value={q.question} invalid={invalid("nội dung câu hỏi")}
             onChange={(question) => onUpdate(q.key, { question })} />
           {q.type === "mcq" && (inlineReview ? <div className="grid gap-2 sm:grid-cols-2">
             {LETTERS.map((letter) => <div key={letter} className={`flex min-w-0 items-start gap-2 rounded-2xl border p-2 ${optionCard(q.correctAnswer === letter)}`}>
@@ -200,7 +201,7 @@ export const QuestionImportCard = memo(function QuestionImportCard({ question: q
           </div>}
           {(q.type === "short_answer" || q.type === "essay") && <ContentEditor label={q.type === "essay" ? "Đáp án / hướng dẫn giải" : "Đáp án"}
             value={q.answerKey} invalid={invalid("đáp án")} onChange={(answerKey) => onUpdate(q.key, { answerKey }, true)} />}
-          <ContentEditor label="Lời giải" value={q.explanation} preferPreview invalid={invalid("lời giải")}
+          <ContentEditor label="Lời giải" value={q.explanation} invalid={invalid("lời giải")}
             onChange={(explanation) => onUpdate(q.key, { explanation })} />
         </fieldset>
         <details ref={imageDetails} open={showImage || undefined} className="rounded-2xl border border-slate-200 px-3 dark:border-white/10">
