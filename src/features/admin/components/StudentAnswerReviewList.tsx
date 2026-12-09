@@ -10,6 +10,7 @@ import {
   Zap,
 } from "lucide-react";
 import { MathText } from "@/components/MathText";
+import { readTrueFalseChoices } from "@/lib/trueFalseChoices";
 
 const ReviewMath = memo(MathText);
 const answerKeyBorder = "border-dashed border-emerald-500 dark:border-emerald-400";
@@ -31,6 +32,7 @@ export interface ReviewQuestion {
   regradeSubAnswers?: Record<string, boolean>;
   subQuestions?: Array<{
     id: string;
+    order?: number;
     content: string;
     answerKey?: string;
     answer_key?: string;
@@ -116,102 +118,6 @@ function getScoreBadge(isCorrect: boolean | null, pointsAwarded: number | undefi
   };
 }
 
-export function getStudentSubChoice(
-  studentAnswer: string | null | undefined,
-  sq: { id?: string | number; order?: number } | undefined,
-  index: number
-): "true" | "false" | null {
-  if (!studentAnswer) return null;
-  let parsed: Record<string, unknown> | null = null;
-  if (typeof studentAnswer === "object") {
-    parsed = studentAnswer as Record<string, unknown>;
-  } else {
-    try {
-      parsed = JSON.parse(studentAnswer);
-    } catch {
-      return null;
-    }
-  }
-  if (!parsed) return null;
-
-  const normalizeVal = (val: unknown): "true" | "false" | null => {
-    if (val === true || val === "true" || val === "T" || val === "Đúng" || val === "dung" || val === 1 || val === "1") return "true";
-    if (val === false || val === "false" || val === "F" || val === "Sai" || val === "sai" || val === 0 || val === "0") return "false";
-    return null;
-  };
-
-  // Case 1: Array of answers [ "true", "false", ... ]
-  if (Array.isArray(parsed)) {
-    if (index >= 0 && index < parsed.length) {
-      const res = normalizeVal(parsed[index]);
-      if (res !== null) return res;
-    }
-    return null;
-  }
-
-  if (typeof parsed !== "object") return null;
-
-  // Case 2: Exact sq.id match (e.g. UUID or specific string ID)
-  if (sq?.id !== undefined && sq?.id !== null) {
-    const rawId = String(sq.id);
-    if (rawId in parsed) {
-      const res = normalizeVal(parsed[rawId]);
-      if (res !== null) return res;
-    }
-  }
-
-  // Case 3: Letter match ('a', 'b', 'c', 'd' or 'A', 'B', 'C', 'D')
-  const lowerLetter = String.fromCharCode(97 + index);
-  const upperLetter = String.fromCharCode(65 + index);
-  if (lowerLetter in parsed) {
-    const res = normalizeVal(parsed[lowerLetter]);
-    if (res !== null) return res;
-  }
-  if (upperLetter in parsed) {
-    const res = normalizeVal(parsed[upperLetter]);
-    if (res !== null) return res;
-  }
-
-  // Case 4: Numeric / order keys detection
-  const keys = Object.keys(parsed);
-  const hasZero = keys.includes("0");
-  const hasOne = keys.includes("1");
-
-  if (hasZero) {
-    // 0-based indexed: 0, 1, 2, 3
-    const keyStr = String(index);
-    if (keyStr in parsed) {
-      const res = normalizeVal(parsed[keyStr]);
-      if (res !== null) return res;
-    }
-  } else if (hasOne) {
-    // 1-based indexed: 1, 2, 3, 4
-    const orderKey = String(sq?.order ?? (index + 1));
-    if (orderKey in parsed) {
-      const res = normalizeVal(parsed[orderKey]);
-      if (res !== null) return res;
-    }
-  } else if (sq?.order !== undefined && sq?.order !== null) {
-    const orderKey = String(sq.order);
-    if (orderKey in parsed) {
-      const res = normalizeVal(parsed[orderKey]);
-      if (res !== null) return res;
-    }
-  }
-
-  // Fallback: Check index or order if not already checked
-  if (String(index) in parsed) {
-    const res = normalizeVal(parsed[String(index)]);
-    if (res !== null) return res;
-  }
-  if (String(index + 1) in parsed) {
-    const res = normalizeVal(parsed[String(index + 1)]);
-    if (res !== null) return res;
-  }
-
-  return null;
-}
-
 export function getSubAnswerKey(
   sq?: { answerKey?: string | boolean; answer_key?: string | boolean } | null
 ): "true" | "false" | null {
@@ -237,6 +143,8 @@ export function StudentAnswerReviewList({
     <div className="space-y-3 sm:space-y-4">
       {questions && questions.length > 0 ? (
         questions.map((q) => {
+          const trueFalseChoices = q.type === "true_false" && q.subQuestions
+            ? readTrueFalseChoices(q.studentAnswer, q.subQuestions) : [];
           // ===== SECTION TYPE =====
           if (q.type === "section") {
             return (
@@ -329,7 +237,7 @@ export function StudentAnswerReviewList({
             let correct = 0;
             for (let i = 0; i < total; i++) {
               const sq = q.subQuestions![i];
-              const stu = getStudentSubChoice(q.studentAnswer, sq, i);
+              const stu = trueFalseChoices[i];
               const key = getSubAnswerKey(sq);
               if (stu !== null) {
                 done++;
@@ -697,7 +605,7 @@ export function StudentAnswerReviewList({
                         <span className="inline-flex items-center rounded-full border border-blue-300 dark:border-blue-700 bg-blue-100 dark:bg-blue-900/40 px-2.5 py-0.5 text-xs font-bold text-blue-800 dark:text-blue-300">
                           {(() => {
                             const total = q.subQuestions?.length || 0;
-                            const done = q.subQuestions?.filter((sq, i) => getStudentSubChoice(q.studentAnswer, sq, i) !== null).length || 0;
+                            const done = trueFalseChoices.filter((choice) => choice !== null).length;
                             return `${done}/${total} ý`;
                           })()}
                         </span>
@@ -714,7 +622,7 @@ export function StudentAnswerReviewList({
                     </div>
 
                     {q.subQuestions?.map((sq, i) => {
-                      const studentChoice = getStudentSubChoice(q.studentAnswer, sq, i);
+                      const studentChoice = trueFalseChoices[i];
                       const isStuTrue = studentChoice === "true";
                       const isStuFalse = studentChoice === "false";
                       const hasAnsweredSub = studentChoice !== null;
@@ -730,7 +638,7 @@ export function StudentAnswerReviewList({
 
                       return (
                         <div
-                          key={sq.id || i}
+                          key={i}
                           className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200/50 dark:border-slate-700/50 shadow-sm hover:shadow-md transition-all"
                         >
                           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">

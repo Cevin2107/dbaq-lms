@@ -13,102 +13,7 @@ import {
   Filter
 } from "lucide-react";
 import { MathText } from "@/components/MathText";
-
-export function getStudentSubChoice(
-  studentAnswer: string | null | undefined,
-  sq: { id?: string | number; order?: number } | undefined,
-  index: number
-): "true" | "false" | null {
-  if (!studentAnswer) return null;
-  let parsed: Record<string, unknown> | null = null;
-  if (typeof studentAnswer === "object") {
-    parsed = studentAnswer as Record<string, unknown>;
-  } else {
-    try {
-      parsed = JSON.parse(studentAnswer);
-    } catch {
-      return null;
-    }
-  }
-  if (!parsed) return null;
-
-  const normalizeVal = (val: unknown): "true" | "false" | null => {
-    if (val === true || val === "true" || val === "T" || val === "Đúng" || val === "dung" || val === 1 || val === "1") return "true";
-    if (val === false || val === "false" || val === "F" || val === "Sai" || val === "sai" || val === 0 || val === "0") return "false";
-    return null;
-  };
-
-  // Case 1: Array of answers [ "true", "false", ... ]
-  if (Array.isArray(parsed)) {
-    if (index >= 0 && index < parsed.length) {
-      const res = normalizeVal(parsed[index]);
-      if (res !== null) return res;
-    }
-    return null;
-  }
-
-  if (typeof parsed !== "object") return null;
-
-  // Case 2: Exact sq.id match (e.g. UUID or specific string ID)
-  if (sq?.id !== undefined && sq?.id !== null) {
-    const rawId = String(sq.id);
-    if (rawId in parsed) {
-      const res = normalizeVal(parsed[rawId]);
-      if (res !== null) return res;
-    }
-  }
-
-  // Case 3: Letter match ('a', 'b', 'c', 'd' or 'A', 'B', 'C', 'D')
-  const lowerLetter = String.fromCharCode(97 + index);
-  const upperLetter = String.fromCharCode(65 + index);
-  if (lowerLetter in parsed) {
-    const res = normalizeVal(parsed[lowerLetter]);
-    if (res !== null) return res;
-  }
-  if (upperLetter in parsed) {
-    const res = normalizeVal(parsed[upperLetter]);
-    if (res !== null) return res;
-  }
-
-  // Case 4: Numeric / order keys detection
-  const keys = Object.keys(parsed);
-  const hasZero = keys.includes("0");
-  const hasOne = keys.includes("1");
-
-  if (hasZero) {
-    // 0-based indexed: 0, 1, 2, 3
-    const keyStr = String(index);
-    if (keyStr in parsed) {
-      const res = normalizeVal(parsed[keyStr]);
-      if (res !== null) return res;
-    }
-  } else if (hasOne) {
-    // 1-based indexed: 1, 2, 3, 4
-    const orderKey = String(sq?.order ?? (index + 1));
-    if (orderKey in parsed) {
-      const res = normalizeVal(parsed[orderKey]);
-      if (res !== null) return res;
-    }
-  } else if (sq?.order !== undefined && sq?.order !== null) {
-    const orderKey = String(sq.order);
-    if (orderKey in parsed) {
-      const res = normalizeVal(parsed[orderKey]);
-      if (res !== null) return res;
-    }
-  }
-
-  // Fallback: Check index or order if not already checked
-  if (String(index) in parsed) {
-    const res = normalizeVal(parsed[String(index)]);
-    if (res !== null) return res;
-  }
-  if (String(index + 1) in parsed) {
-    const res = normalizeVal(parsed[String(index + 1)]);
-    if (res !== null) return res;
-  }
-
-  return null;
-}
+import { readTrueFalseChoices } from "@/lib/trueFalseChoices";
 
 export function getSubAnswerKey(
   sq?: { answerKey?: string | boolean; answer_key?: string | boolean } | null
@@ -599,10 +504,11 @@ export function ResultQuestionsAccordion({
                         order?: number;
                       }>;
 
+                      const studentChoices = readTrueFalseChoices(studentAnswer, subQs);
                       return subQs.length > 0 ? (
                         <div className="space-y-3 mt-3">
                           {subQs.map((sq, si) => {
-                            const studentChoice = getStudentSubChoice(studentAnswer, sq, si);
+                            const studentChoice = studentChoices[si];
                             const keyChoice = getSubAnswerKey(sq);
                             const hasChoice = studentChoice !== null;
                             const isSubCorrect = hasChoice && keyChoice !== null && studentChoice === keyChoice;
@@ -614,7 +520,7 @@ export function ResultQuestionsAccordion({
 
                             return (
                               <div
-                                key={sq.id || si}
+                                key={si}
                                 className={clsx(
                                   "rounded-2xl border p-4 transition-all duration-200",
                                   hasChoice

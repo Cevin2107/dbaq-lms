@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSessionDurationSeconds } from "@/lib/sessionTime";
 import { splitWorkDraft } from "@/lib/workDraft";
+import { normalizeTrueFalseChoice, readTrueFalseChoices } from "@/lib/trueFalseChoices";
 
 function normalizeShortAnswer(value: string) {
   const answer = value.trim().toLowerCase();
@@ -113,6 +114,7 @@ export async function POST(req: Request) {
       const studentAnswer = typeof answers[q.id] === "string" ? answers[q.id] : "";
       let isCorrect = false;
       let pointsAwarded = 0;
+      let isSkipped = !studentAnswer.trim();
 
       // Chấm điểm trắc nghiệm
       if (q.type === "mcq" && q.answer_key) {
@@ -127,10 +129,12 @@ export async function POST(req: Request) {
       }
 
       // Chấm điểm đúng/sai (mỗi ý đúng được điểm tỉ lệ theo chuẩn mới hoặc chia đều)
-      if (q.type === "true_false" && q.sub_questions) {
-        const subQs = q.sub_questions as Array<{ id: string; answerKey: string; content: string; order: number }>;
-        const studentTf = (() => { try { return JSON.parse(studentAnswer || "{}"); } catch { return {}; } })();
-        const correctCount = subQs.filter((sq) => studentTf[sq.id] === sq.answerKey).length;
+      if (q.type === "true_false") {
+        const subQs = (q.sub_questions || []) as Array<{ id: string; answerKey?: string; answer_key?: string; order: number }>;
+        const studentTf = readTrueFalseChoices(studentAnswer, subQs);
+        const correctCount = subQs.filter((sq, index) =>
+          studentTf[index] !== null && studentTf[index] === normalizeTrueFalseChoice(sq.answerKey ?? sq.answer_key)).length;
+        isSkipped = studentTf.every((choice) => choice === null);
         const totalSubs = subQs.length;
         
         let multiplier = 0;
@@ -147,15 +151,6 @@ export async function POST(req: Request) {
         pointsAwarded = Math.round((multiplier * Number(q.points || 1)) * 1000) / 1000;
         isCorrect = correctCount === totalSubs && totalSubs > 0;
       }
-
-      const isSkipped = !studentAnswer || studentAnswer.trim() === "" || (q.type === "true_false" && (() => {
-        try {
-          const parsed = JSON.parse(studentAnswer);
-          return Object.keys(parsed).length === 0;
-        } catch {
-          return true;
-        }
-      })());
 
       totalScoreRaw += pointsAwarded;
 

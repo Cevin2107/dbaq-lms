@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { Question } from "@/lib/types";
 import { MathText } from "@/components/MathText";
 import { hasCompleteAnswer } from "@/features/assignments/assignmentStatus";
+import { readTrueFalseChoices, writeTrueFalseChoice } from "@/lib/trueFalseChoices";
 
 interface Props {
   q: Question;
@@ -39,6 +40,8 @@ export const AssignmentQuestion = memo(function AssignmentQuestion({
 }: Props) {
   const isDark = theme === "dark";
   const isAnswered = hasCompleteAnswer(q, answer, essayImage);
+  const statements = q.type === "true_false" ? q.subQuestions ?? [] : [];
+  const trueFalseChoices = statements.length ? readTrueFalseChoices(answer, statements) : [];
   const [retryFile, setRetryFile] = useState<File | null>(null);
 
   async function uploadEssayImage(file: File) {
@@ -350,14 +353,12 @@ export const AssignmentQuestion = memo(function AssignmentQuestion({
         />
       )}
 
-      {q.type === "true_false" && q.subQuestions && q.subQuestions.length > 0 && (
+      {statements.length > 0 && (
         <div className="mt-4 space-y-3">
-          {q.subQuestions.map((sq, si) => {
-            const tfAnswers = (() => { try { return JSON.parse(answer || "{}"); } catch { return {}; } })();
-            const subId = sq.id || (sq.order !== undefined && sq.order !== null ? String(sq.order) : String(si));
-            const selected = tfAnswers[subId] ?? (sq.id ? tfAnswers[sq.id] : undefined) ?? tfAnswers[String(si)] ?? (sq.order ? tfAnswers[String(sq.order)] : undefined);
+          {statements.map((sq, si) => {
+            const selected = trueFalseChoices[si];
             return (
-              <div key={sq.id || si} className={clsx(
+              <div key={si} className={clsx(
                 "flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border px-4 py-3 sm:py-4 transition-all duration-300 min-w-0 max-w-full overflow-hidden",
                 isDark ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-slate-50/80 border-slate-200 hover:bg-white hover:shadow-sm"
               )}>
@@ -368,16 +369,13 @@ export const AssignmentQuestion = memo(function AssignmentQuestion({
                   </div>
                 </div>
                 <div className="flex gap-2 shrink-0 self-end sm:self-center ml-9 sm:ml-0">
-                  {["true", "false"].map((val) => (
+                  {(["true", "false"] as const).map((val) => (
                     <button
                       key={val}
                       type="button"
                       disabled={locked}
-                      onClick={() => {
-                        const updated = { ...tfAnswers, [subId]: val };
-                        if (sq.id && sq.id !== subId) updated[sq.id] = val;
-                        onSetChoice(q.id, JSON.stringify(updated));
-                      }}
+                      aria-pressed={selected === val}
+                      onClick={() => onSetChoice(q.id, writeTrueFalseChoice(statements, trueFalseChoices, si, val))}
                       className={clsx(
                         "rounded-full px-5 py-2.5 text-[13px] font-bold transition-all duration-300 min-w-[70px] flex-1 sm:flex-none active:scale-[0.98]",
                         selected === val

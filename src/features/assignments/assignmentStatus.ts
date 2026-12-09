@@ -1,4 +1,5 @@
 import type { Assignment, Question } from "@/lib/types";
+import { readTrueFalseChoices } from "@/lib/trueFalseChoices";
 
 export function getAssignmentStatus(assignment: Assignment, now: number | null) {
   if (assignment.latestSubmission) return "completed";
@@ -27,13 +28,5 @@ export function hasCompleteAnswer(question: Question, answer?: string, essayImag
   if (question.type === "essay" && essayImage) return true;
   if (!answer?.trim()) return false;
   if (question.type !== "true_false" || !question.subQuestions?.length) return true;
-  try {
-    const values = JSON.parse(answer);
-    return question.subQuestions.every(({ id, order }, index) => {
-      const value = values?.[id || String(order ?? index)] ?? values?.[String(index)] ?? values?.[String(order)];
-      return value === "true" || value === "false";
-    });
-  } catch {
-    return false;
-  }
+  return readTrueFalseChoices(answer, question.subQuestions).every((choice) => choice !== null);
 }

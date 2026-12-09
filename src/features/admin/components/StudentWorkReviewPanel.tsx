@@ -2,7 +2,8 @@ import { memo, useEffect, useState } from "react";
 import { countActualQuestions } from "@/lib/utils";
 import { formatDuration } from "@/lib/sessionTime";
 import { RegradeModal, RegradeInstruction } from "@/components/RegradeControls";
-import { getStudentSubChoice, getSubAnswerKey, StudentAnswerReviewList, type ReviewQuestion } from "./StudentAnswerReviewList";
+import { getSubAnswerKey, StudentAnswerReviewList, type ReviewQuestion } from "./StudentAnswerReviewList";
+import { readTrueFalseChoices } from "@/lib/trueFalseChoices";
 import { Edit3 } from "lucide-react";
 
 const ReviewAnswers = memo(StudentAnswerReviewList);
@@ -77,10 +78,12 @@ export const StudentWorkReviewPanel = memo(function StudentWorkReviewPanel({
     const initialAnswers = new Map<string, RegradeAnswerState>();
     questions.forEach((q) => {
       if (q.type === "section") return;
+      const choices = q.type === "true_false" && q.subQuestions
+        ? readTrueFalseChoices(q.studentAnswer, q.subQuestions) : [];
       const subAnswers = q.type === "true_false" && q.subQuestions?.length
         ? Object.fromEntries(q.subQuestions.map((sub, index) => {
           const key = getSubAnswerKey(sub);
-          const correct = q.regradeSubAnswers?.[index] ?? (key !== null && getStudentSubChoice(q.studentAnswer, sub, index) === key);
+          const correct = q.regradeSubAnswers?.[index] ?? (key !== null && choices[index] === key);
           return [index, correct];
         }))
         : undefined;
