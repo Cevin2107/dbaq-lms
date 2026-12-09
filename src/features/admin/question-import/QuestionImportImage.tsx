@@ -51,13 +51,16 @@ export function QuestionImportImage({ question, active, disabled, uploading, onF
     }
   }
 
-  function paste(event: ClipboardEvent<HTMLDivElement>) {
-    if (event.target !== event.currentTarget || document.activeElement !== event.currentTarget) return;
-    const item = Array.from(event.clipboardData.items).find((item) => item.kind === "file" && item.type.startsWith("image/"));
-    const file = item?.getAsFile();
-    if (file && !disabled && !uploading) {
-      event.preventDefault();
+  function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    event.preventDefault();
+    if (disabled || uploading || inFlight.current) return;
+    const { files, items } = event.clipboardData;
+    const file = Array.from(files).find((entry) => entry.type.startsWith("image/"))
+      ?? Array.from(items).find((item) => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile();
+    if (file) {
       void upload(file);
+    } else {
+      setError("Clipboard chưa có ảnh. Hãy sao chép ảnh rồi dán lại, hoặc bấm Chọn ảnh.");
     }
   }
 
@@ -70,22 +73,22 @@ export function QuestionImportImage({ question, active, disabled, uploading, onF
 
   return (
     <div className="space-y-2">
-      <div tabIndex={disabled ? -1 : 0} data-image-question={question.key} onClick={(event) => {
-        if (!disabled) event.currentTarget.focus();
-      }}
-        onFocus={(event) => { if (event.target === event.currentTarget) onFocusChange(question.key); }}
-        onBlur={(event) => { if (event.target === event.currentTarget) onFocusChange(null); }}
-        onPaste={paste} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
-        onDrop={drop} aria-label={`Dán ảnh vào câu ${question.number}`}
-        className={`cursor-text rounded-2xl border-2 border-dashed px-3 py-3 outline-none transition-colors focus:border-[#0066cc] focus:ring-2 focus:ring-blue-500/30 ${active
+      <div onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
+        onDrop={drop}
+        className={`relative rounded-2xl border-2 border-dashed px-3 py-3 transition-colors ${active
           ? "border-[#0066cc] bg-blue-50 ring-2 ring-blue-500/30 dark:bg-blue-950/40"
           : missing ? "border-amber-400 bg-amber-50 dark:border-amber-500/60 dark:bg-amber-950/25"
           : "border-slate-200 bg-slate-50 dark:border-white/15 dark:bg-white/5"}`}>
         <p className="flex items-center gap-2 text-sm font-semibold"><ImagePlus className="size-4" aria-hidden />
           {active ? `Đang nhận ảnh cho câu ${question.number} – Nhấn Ctrl + V hoặc Cmd + V` : `Dán ảnh vào câu ${question.number}`}
         </p>
-        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">Chọn vùng này để dán ảnh hoặc kéo ảnh vào đây.</p>
+        <p id={inputId + "-paste-hint"} className="mt-1 text-xs text-slate-600 dark:text-slate-400">Chọn vùng này để dán ảnh hoặc kéo ảnh vào đây.</p>
         {missing && question.source && <p className="mt-1 break-words text-xs text-amber-900 dark:text-amber-200">Nguồn ảnh · {question.source}</p>}
+        <textarea data-image-question={question.key} aria-label={`Dán ảnh vào câu ${question.number}`}
+          aria-describedby={inputId + "-paste-hint"} autoComplete="off" spellCheck={false} inputMode="none"
+          disabled={disabled} value="" onChange={() => {}} onPaste={paste}
+          onFocus={() => onFocusChange(question.key)} onBlur={() => onFocusChange(null)}
+          className="absolute inset-0 h-full w-full cursor-text resize-none rounded-2xl border-0 bg-transparent p-0 text-transparent caret-transparent outline-none" />
       </div>
       {image && (
         <button type="button" onClick={() => setZoomed((value) => !value)} aria-label={zoomed ? "Thu nhỏ ảnh" : "Phóng to ảnh"}

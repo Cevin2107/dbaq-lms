@@ -222,10 +222,12 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
   const update = useCallback((key: string, change: Partial<ReviewQuestion>, answerChanged = false) => {
     edited.current = true;
     setQuestions((current) => current?.map((question) => question.key === key ? {
-      ...question, ...change, reviewed: false, answerChanged: answerChanged || question.answerChanged,
+      ...question, ...change,
+      reviewed: tab === "all" && answerChanged && change.type === undefined ? question.reviewed : false,
+      answerChanged: (tab === "issues" && answerChanged) || question.answerChanged,
     } : question) ?? null);
     setError("");
-  }, []);
+  }, [tab]);
 
   const onImage = useCallback((key: string, imageUrl: string) => update(key, { imageUrl }), [update]);
   const setUploadState = useCallback((key: string, busy: boolean) => {

@@ -12,6 +12,9 @@ const field = "mt-1 min-h-10 w-full rounded-xl border border-slate-200 bg-white 
 const option = (selected: boolean) => `min-h-10 shrink-0 rounded-full border px-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[#0066cc] ${selected
   ? "border-emerald-500 bg-emerald-100 text-emerald-900 dark:bg-emerald-900/45 dark:text-emerald-200"
   : "border-slate-200 bg-white text-slate-700 hover:border-[#0066cc] dark:border-white/15 dark:bg-white/5 dark:text-slate-200"}`;
+const optionCard = (selected: boolean) => selected
+  ? "border-emerald-400 bg-emerald-50/70 dark:border-emerald-600/65 dark:bg-emerald-950/25"
+  : "border-slate-200 dark:border-white/10";
 
 const RichPreview = memo(MathText);
 
@@ -70,6 +73,13 @@ export const QuestionImportCard = memo(function QuestionImportCard({ question: q
   const needsType = !q.type || (quiz && q.type !== "mcq");
   const showImage = q.requiresImage || Boolean(q.imageUrl) || uploading;
   const excerpt = q.question.split(/\r?\n\s*\r?\n/, 1)[0];
+  const selectOption = (letter: typeof LETTERS[number]) => {
+    if (q.correctAnswer !== letter) onUpdate(q.key, { correctAnswer: letter }, true);
+  };
+  const editOption = (letter: typeof LETTERS[number]) => (
+    <ContentEditor label={`Phương án ${letter}`} value={q.options[letter]} invalid={invalid(`phương án ${letter}`)}
+      onChange={(value) => onUpdate(q.key, { options: { ...q.options, [letter]: value } })} />
+  );
   const updateSub = (index: number, change: Partial<ReviewQuestion["subQuestions"][number]>) => {
     const subs = q.subQuestions.slice();
     while (subs.length <= index) subs.push({ content: "", answerKey: "" });
@@ -132,18 +142,44 @@ export const QuestionImportCard = memo(function QuestionImportCard({ question: q
           </label>}
           <ContentEditor label="Nội dung câu hỏi" value={q.question} preferPreview invalid={invalid("nội dung câu hỏi")}
             onChange={(question) => onUpdate(q.key, { question })} />
-          {q.type === "mcq" && <div className="grid gap-2 sm:grid-cols-2">
-            {LETTERS.map((letter) => <div key={letter} className={`flex min-w-0 items-start gap-2 rounded-2xl border p-2 ${q.correctAnswer === letter
-              ? "border-emerald-400 bg-emerald-50/70 dark:border-emerald-600/65 dark:bg-emerald-950/25"
-              : "border-slate-200 dark:border-white/10"}`}>
+          {q.type === "mcq" && (inlineReview ? <div className="grid gap-2 sm:grid-cols-2">
+            {LETTERS.map((letter) => <div key={letter} className={`flex min-w-0 items-start gap-2 rounded-2xl border p-2 ${optionCard(q.correctAnswer === letter)}`}>
               <button type="button" className={option(q.correctAnswer === letter)} aria-pressed={q.correctAnswer === letter}
-                aria-label={`Chọn ${letter} là đáp án đúng`} onClick={() => {
-                  if (q.correctAnswer !== letter) onUpdate(q.key, { correctAnswer: letter }, true);
-                }}>{letter}</button>
-              <div className="min-w-0 flex-1"><ContentEditor label={`Phương án ${letter}`} value={q.options[letter]} invalid={invalid(`phương án ${letter}`)}
-                onChange={(value) => onUpdate(q.key, { options: { ...q.options, [letter]: value } })} /></div>
+                aria-label={`Chọn ${letter} là đáp án đúng`} onClick={() => selectOption(letter)}>{letter}</button>
+              <div className="min-w-0 flex-1">{editOption(letter)}</div>
             </div>)}
-          </div>}
+          </div> : <div className="space-y-2">
+            <fieldset className="min-w-0">
+              <legend className="mb-2 text-sm font-semibold">Chọn đáp án đúng</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {LETTERS.map((letter) => {
+                  const selected = q.correctAnswer === letter;
+                  return <label key={letter} className={cn(
+                    "flex min-h-12 min-w-0 items-start gap-2.5 rounded-2xl border p-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-[#0066cc]",
+                    !disabled && "cursor-pointer",
+                    !disabled && !selected && "hover:border-[#0066cc]",
+                    optionCard(selected),
+                  )}>
+                    <input className="sr-only" type="radio" name={contentId + "-answer"} value={letter}
+                      checked={selected} onChange={() => selectOption(letter)} />
+                    <span className={cn("grid size-7 shrink-0 place-items-center rounded-full font-bold", selected
+                      ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-200"
+                      : "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200")}>{letter}</span>
+                    <span className="min-w-0 flex-1 overflow-x-auto break-words pt-1">
+                      {q.options[letter] ? <RichPreview text={q.options[letter]} /> : <span className="text-slate-500 dark:text-slate-400">Chưa có nội dung</span>}
+                    </span>
+                    {selected && <Check className="mt-1 size-4 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden />}
+                  </label>;
+                })}
+              </div>
+            </fieldset>
+            <details className="rounded-2xl border border-slate-200 px-3 dark:border-white/10">
+              <summary className="cursor-pointer py-2 text-sm font-semibold text-[#0066cc] dark:text-blue-300">Sửa nội dung phương án</summary>
+              <div className="grid gap-3 pb-3 sm:grid-cols-2">
+                {LETTERS.map((letter) => <div className="min-w-0" key={letter}>{editOption(letter)}</div>)}
+              </div>
+            </details>
+          </div>)}
           {q.type === "true_false" && <div className="grid gap-3">
             {Array.from({ length: Math.max(4, q.subQuestions.length) }, (_, index) => {
               const sub = q.subQuestions[index];
@@ -169,7 +205,7 @@ export const QuestionImportCard = memo(function QuestionImportCard({ question: q
         </fieldset>
         <details ref={imageDetails} open={showImage || undefined} className="rounded-2xl border border-slate-200 px-3 dark:border-white/10">
           <summary className="cursor-pointer py-2.5 text-sm font-semibold text-[#0066cc] dark:text-blue-300">
-            {q.requiresImage ? "Ảnh cần bổ sung" : q.imageUrl ? "Ảnh minh họa" : "Thêm ảnh minh họa"}
+            {isQuestionImageUrl(q.imageUrl) ? "Ảnh minh họa" : q.requiresImage ? "Ảnh cần bổ sung" : "Thêm ảnh minh họa"}
           </summary>
           <div className="space-y-3 pb-3">
             <QuestionImportImage question={q} active={activePaste} uploading={uploading} disabled={disabled}
