@@ -4,6 +4,44 @@ import { countDraftAnswers, splitWorkDraft } from "@/lib/workDraft";
 
 type WorkScope = { assignmentId: string; studentName?: string };
 
+type ReviewQuestionRow = {
+  id: string;
+  order: number;
+  type: string;
+  content: string;
+  choices: string[] | null;
+  answer_key: string | null;
+  points: number;
+  image_url: string | null;
+  sub_questions: unknown;
+  // question_id is the primary key, so PostgREST embeds a single optional row.
+  question_import_metadata: { explanation: string | null } | null;
+};
+
+async function fetchReviewQuestions(assignmentId: string) {
+  const { data, error } = await createSupabaseAdmin()
+    .from("questions")
+    .select("id, order, type, content, choices, answer_key, points, image_url, sub_questions, question_import_metadata(explanation)")
+    .eq("assignment_id", assignmentId)
+    .order("order", { ascending: true })
+    .overrideTypes<ReviewQuestionRow[], { merge: false }>();
+
+  if (error) throw error;
+
+  return data.map((q) => ({
+    questionId: q.id,
+    order: q.order,
+    type: q.type,
+    content: q.content,
+    choices: q.choices,
+    correctAnswer: q.answer_key,
+    explanation: q.question_import_metadata?.explanation ?? undefined,
+    points: q.points,
+    imageUrl: q.image_url,
+    subQuestions: q.sub_questions || null,
+  }));
+}
+
 export async function fetchSessionWorkDetail(id: string) {
   const supabase = createSupabaseAdmin();
   // Lấy thông tin session
@@ -33,14 +71,7 @@ export async function fetchSessionWorkDetail(id: string) {
   if (sessionError) throw sessionError;
   if (!session) return null;
 
-  // Lấy tất cả câu hỏi của assignment
-  const { data: questions, error: questionsError } = await supabase
-    .from("questions")
-    .select("*")
-    .eq("assignment_id", session.assignment_id)
-    .order("order", { ascending: true });
-
-  if (questionsError) throw questionsError;
+  const questions = await fetchReviewQuestions(session.assignment_id);
 
   const draftAnswers = session.draft_answers || {};
   const { answers, essayImages } = splitWorkDraft(draftAnswers);
@@ -49,30 +80,22 @@ export async function fetchSessionWorkDetail(id: string) {
   const status = getSessionPresenceStatus(session, now);
 
   // Map câu hỏi với draft answers
-  const questionDetails = (questions || []).map((q: { id: string; order: number; type: string; content: string; choices?: string[]; answer_key?: string; points: number; image_url?: string; sub_questions?: unknown }) => {
-    const studentAnswer = answers[q.id] || null;
+  const questionDetails = questions.map((q) => {
+    const studentAnswer = answers[q.questionId] || null;
     let isCorrect: boolean | null = null;
-    if (studentAnswer && q.answer_key) {
+    if (studentAnswer && q.correctAnswer) {
       if (q.type === "mcq") {
-        isCorrect = studentAnswer === q.answer_key;
+        isCorrect = studentAnswer === q.correctAnswer;
       } else if (q.type === "short_answer") {
-        isCorrect = String(studentAnswer).trim().toLowerCase() === String(q.answer_key).trim().toLowerCase();
+        isCorrect = String(studentAnswer).trim().toLowerCase() === String(q.correctAnswer).trim().toLowerCase();
       }
     }
 
     return {
-      questionId: q.id,
-      order: q.order,
-      type: q.type,
-      content: q.content,
-      choices: q.choices,
-      correctAnswer: q.answer_key,
-      points: q.points,
-      imageUrl: q.image_url,
-      subQuestions: q.sub_questions || null,
-      studentAnswer: studentAnswer,
-      studentImageUrl: q.type === "essay" ? essayImages[q.id] || undefined : undefined,
-      isCorrect: isCorrect,
+      ...q,
+      studentAnswer,
+      studentImageUrl: q.type === "essay" ? essayImages[q.questionId] || undefined : undefined,
+      isCorrect,
       pointsAwarded: 0,
     };
   });
@@ -134,14 +157,7 @@ export async function fetchSubmissionWorkDetail(id: string, scope?: WorkScope) {
   if (submissionError) throw submissionError;
   if (!submission) return null;
 
-  // Lấy tất cả câu hỏi của assignment
-  const { data: questions, error: questionsError } = await supabase
-    .from("questions")
-    .select("*")
-    .eq("assignment_id", submission.assignment_id)
-    .order("order", { ascending: true });
-
-  if (questionsError) throw questionsError;
+  const questions = await fetchReviewQuestions(submission.assignment_id);
 
   // Lấy tất cả câu trả lời của submission này
   const { data: answers, error: answersError } = await supabase
@@ -152,18 +168,10 @@ export async function fetchSubmissionWorkDetail(id: string, scope?: WorkScope) {
   if (answersError) throw answersError;
 
   // Map câu trả lời với câu hỏi
-  const questionDetails = (questions || []).map((q: { id: string; order: number; type: string; content: string; choices?: string[]; answer_key?: string; points: number; image_url?: string; sub_questions?: unknown }) => {
-    const answer = (answers || []).find((a) => a.question_id === q.id);
+  const questionDetails = questions.map((q) => {
+    const answer = (answers || []).find((a) => a.question_id === q.questionId);
     return {
-      questionId: q.id,
-      order: q.order,
-      type: q.type,
-      content: q.content,
-      choices: q.choices,
-      correctAnswer: q.answer_key,
-      points: q.points,
-      imageUrl: q.image_url,
-      subQuestions: q.sub_questions || null,
+      ...q,
       studentAnswer: answer?.answer || null,
       studentImageUrl: answer?.answer_image_url || undefined,
       isCorrect: answer?.is_correct,

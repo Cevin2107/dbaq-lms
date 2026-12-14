@@ -1,6 +1,9 @@
-import React, { memo } from "react";
+"use client";
+
+import React, { memo, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
   AlertCircle,
   FileCheck,
   XCircle,
@@ -23,6 +26,7 @@ export interface ReviewQuestion {
   choices?: string[] | string;
   answerKey?: string;
   correctAnswer?: string;
+  explanation?: string;
   points: number;
   imageUrl?: string;
   studentAnswer: string | null;
@@ -127,6 +131,53 @@ export function getSubAnswerKey(
   if (rawKey === false || rawKey === "false" || rawKey === "F" || rawKey === "Sai" || rawKey === "sai") return "false";
   return null;
 }
+
+function getReviewAnswer(q: ReviewQuestion) {
+  const key = (q.correctAnswer || q.answerKey || "").trim();
+  if (q.type === "mcq") {
+    const index = normalizeToIndex(key);
+    return index >= 0 ? String.fromCharCode(65 + index) : key;
+  }
+  if (q.type === "true_false" && q.subQuestions?.length) {
+    const keys = q.subQuestions.map(getSubAnswerKey);
+    if (!keys.some((value) => value !== null)) return "";
+    return keys.map((value, i) => {
+      const label = value === "true" ? "Đúng" : value === "false" ? "Sai" : "Chưa rõ";
+      return `${String.fromCharCode(97 + i)}) ${label}`;
+    }).join(" · ");
+  }
+  return key;
+}
+
+const ReviewSolution = memo(function ReviewSolution({ question }: { question: ReviewQuestion }) {
+  const [open, setOpen] = useState(false);
+  const answer = getReviewAnswer(question);
+  const explanation = question.explanation?.trim();
+  if (!answer && !explanation) return null;
+
+  const showExplanation = explanation && explanation !== answer;
+  const label = answer && showExplanation ? "Đáp án và giải thích" : answer ? "Đáp án" : "Giải thích";
+
+  return (
+    <details className="group/solution mt-3 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-full bg-blue-50 px-3.5 py-2 text-xs font-semibold text-[#0066cc] transition-all duration-300 ease-spring hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 active:scale-95 dark:bg-blue-500/15 dark:text-blue-300 sm:text-sm [&::-webkit-details-marker]:hidden">
+        <Lightbulb aria-hidden="true" className="h-4 w-4" />
+        {label}
+        <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform duration-300 ease-spring group-open/solution:rotate-180" />
+      </summary>
+      {open && (
+        <div className="mt-2 space-y-2 overflow-x-auto rounded-[1.25rem] bg-slate-50 p-3.5 leading-relaxed text-slate-700 dark:bg-white/5 dark:text-slate-200">
+          {answer && (
+            <div className="font-semibold text-emerald-700 dark:text-emerald-300">
+              Đáp án · <ReviewMath text={answer} />
+            </div>
+          )}
+          {showExplanation && <ReviewMath text={explanation} className="block" />}
+        </div>
+      )}
+    </details>
+  );
+});
 
 export function StudentAnswerReviewList({
   questions,
@@ -984,6 +1035,7 @@ export function StudentAnswerReviewList({
                     )}
                   </div>
                 )}
+                <ReviewSolution question={q} />
               </div>
             </div>
           );
