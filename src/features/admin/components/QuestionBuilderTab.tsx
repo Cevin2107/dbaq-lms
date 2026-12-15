@@ -15,9 +15,11 @@ import { broadcastQuestionsUpdate } from "@/lib/broadcastQuestions";
 import { QUESTION_TYPES, type ImportType } from "../question-import/schema";
 import { sortQuestionsByType, STANDARD_QUESTION_ORDER } from "./questionOrder";
 import { QuestionBodyOnScreen } from "./QuestionBodyOnScreen";
-import type { Question } from "@/lib/types";
+import type { Assignment, Question } from "@/lib/types";
+import { ExamExportButton } from "./ExamExportButton";
 
-export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = false }: { assignmentId: string; initialQuestions: any[]; isQuiz?: boolean }) {
+export function QuestionBuilderTab({ assignment, initialQuestions, isQuiz = false }: { assignment: Assignment; initialQuestions: Question[]; isQuiz?: boolean }) {
+  const assignmentId = assignment.id;
   const [questions, setQuestions] = useState<any[]>(initialQuestions);
   const [showAiModal, setShowAiModal] = useState(false);
   const [showEditorModal, setShowEditorModal] = useState(false);
@@ -268,6 +270,11 @@ export function QuestionBuilderTab({ assignmentId, initialQuestions, isQuiz = fa
             </>
           ) : (
             <>
+              {!isQuiz && countActualQuestions(questions) > 0 && (
+                <ExamExportButton assignment={assignment} questions={questions}
+                  disabled={reordering || syncingImport || groupOrder !== null}
+                  onError={(message) => setToast({ message, type: "error" })} />
+              )}
               {questions.length > 0 && (
                 <Button variant="outline" size="sm" disabled={reordering || groupOrder !== null} onClick={() => setIsSelectionMode(true)} className="rounded-full bg-white/80 dark:bg-white/5 border-black/[0.06] dark:border-white/10 text-xs font-semibold px-4 py-2 hover:bg-black/[0.04] dark:hover:bg-white/10 active:scale-95 transition-all">
                    Chọn nhiều

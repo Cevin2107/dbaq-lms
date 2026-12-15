@@ -56,7 +56,7 @@ export function AssignmentDetailTabs({ assignmentId, initialAssignment, initialQ
         {active.id === "overview" && <OverviewTab assignmentId={assignmentId} initialData={initialAssignment} initialQuestions={initialQuestions} />}
         {active.id === "questions" && (
           <>
-            <QuestionBuilderTab assignmentId={assignmentId} initialQuestions={initialQuestions} isQuiz={isQuiz} />
+            <QuestionBuilderTab assignment={initialAssignment} initialQuestions={initialQuestions} isQuiz={isQuiz} />
             <div className="flex justify-end">
               <LocalTabLink href="?tab=assign" className="inline-flex min-h-11 items-center rounded-full bg-[#0066cc] px-4 text-sm font-semibold text-white hover:bg-[#005bb5]">
                 Tiếp tục giao bài <ArrowRight className="ml-2 size-4" aria-hidden />
