@@ -11,7 +11,7 @@ export function getQuestionImportPrompt(isQuiz: boolean) {
     "Quy tắc riêng của Quiz",
     '- Mọi câu dùng type: "mcq". Giữ nguyên thứ tự A–D và kiểm tra correct_answer khớp vị trí phương án gốc. Không xáo phương án và không đánh dấu đáp án trong options.',
     "- Nếu thiếu phương án, giữ đủ khóa A–D và để phương án bị thiếu là chuỗi rỗng. Nếu chưa xác định được đáp án hoặc lời giải mâu thuẫn với đáp án nguồn, dùng correct_answer: null. Ghi cụ thể vấn đề, trang và phương án liên quan vào review_reason.",
-    "- explanation tóm tắt vì sao phương án đúng. Với câu cần hình, ghi rõ đó là hình chung của câu hay hình ở lựa chọn A, B, C hoặc D.",
+    "- Mỗi câu đã giải bắt buộc có explanation bằng tiếng Việt. Trong 1–3 câu, nêu quy tắc hoặc phép tính, kết luận và nhầm lẫn thường gặp nếu có. Dùng KaTeX cho công thức. Giải thích bằng nội dung phương án, không dựa vào chữ A–D vì Quiz có thể đảo lựa chọn. Không bịa lời giải khi thiếu dữ kiện. Với câu cần hình, trong review_reason, ghi rõ đó là hình chung của câu hay hình ở lựa chọn A, B, C hoặc D.",
     "",
   ].join("\n") : "";
 

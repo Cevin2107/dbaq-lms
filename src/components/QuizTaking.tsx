@@ -10,7 +10,6 @@ import {
   Clock,
   CheckCircle2,
   XCircle,
-  ArrowRight,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
@@ -26,7 +25,6 @@ import { ExitWorkDialog } from "@/features/assignments/components/ExitWorkDialog
 import { useExitWork } from "@/features/assignments/hooks/useExitWork";
 import { restoreWorkDraft, saveWorkDraft, useDraftSync } from "@/features/assignments/hooks/useDraftSync";
 import { readDraftFields, type DraftFields } from "@/lib/workDraft";
-import { AutoSaveIndicator } from "@/components/AutoSaveIndicator";
 import { useExitTracker } from "@/features/assignments/hooks/useExitTracker";
 import { useAssignmentTimer } from "@/features/assignments/hooks/useAssignmentTimer";
 
@@ -45,7 +43,7 @@ async function requestQuizFeedback(sessionId: string, answer?: { questionId: str
     keepalive,
   });
   if (!response.ok) throw new Error("Quiz feedback unavailable");
-  return await response.json() as { selected: string | null; feedback: Record<string, string> };
+  return await response.json() as { selected: string | null; feedback: Record<string, string>; explanations?: Record<string, string> };
 }
 
 function shuffleArray<T>(array: T[]): T[] {
@@ -132,6 +130,9 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [feedbacks, setFeedbacks] = useState<Record<string, string>>({});
+  const [explanations, setExplanations] = useState<Record<string, string>>({});
+  const pendingFeedback = useRef(new Map<string, ReturnType<typeof requestQuizFeedback>>());
+  const advanceVersion = useRef(0);
   const [startTime] = useState(Date.now());
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -194,26 +195,38 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     }
   }, [soundEnabled]);
 
+  const loadFeedback = useCallback(async (id: string, questionId: string, choice: string, keepalive: boolean) => {
+    const response = await requestQuizFeedback(id, { questionId, choice }, keepalive);
+    const { selected, feedback, explanations } = response;
+    setExplanations(current => ({ ...current, ...explanations }));
+    const saved = selected ?? choice;
+    if (saved !== choice) {
+      setAnswers((current) => current[questionId] === choice ? { ...current, [questionId]: saved } : current);
+    }
+    setFeedbacks((current) => ({ ...current, ...feedback }));
+    if (feedback[questionId]) playSound(saved === feedback[questionId]);
+    return response;
+  }, [playSound]);
+
   const persistQuizDraft = useCallback(async (id: string, changes: DraftFields, keepalive: boolean) => {
     if (!instantFeedback) return saveWorkDraft(id, changes, keepalive);
     const confirmed: DraftFields = {};
     for (const [questionId, choice] of Object.entries(changes)) {
       try {
-        const { selected, feedback } = await requestQuizFeedback(id, { questionId, choice }, keepalive);
-        const saved = selected ?? choice;
-        confirmed[questionId] = saved;
-        if (saved !== choice) {
-          setAnswers((current) => current[questionId] === choice ? { ...current, [questionId]: saved } : current);
-        }
-        setFeedbacks((current) => ({ ...current, ...feedback }));
-        if (feedback[questionId]) playSound(saved === feedback[questionId]);
+        // Reuse the immediate click request instead of grading twice.
+        const response = await (pendingFeedback.current.get(questionId) ?? loadFeedback(id, questionId, choice, keepalive));
+        confirmed[questionId] = response.selected ?? choice;
       } catch (error) {
-        console.warn("Unable to load Quiz feedback:", error);
+        console.warn("Retrying Quiz feedback after saving draft:", error);
         await saveWorkDraft(id, { [questionId]: choice }, keepalive);
+        const response = await loadFeedback(id, questionId, choice, keepalive);
+        confirmed[questionId] = response.selected ?? choice;
+      } finally {
+        pendingFeedback.current.delete(questionId);
       }
     }
     return confirmed;
-  }, [instantFeedback, playSound]);
+  }, [instantFeedback, loadFeedback]);
 
   const draftSync = useDraftSync({
     sessionId, draftKey, current: answers, baseline: draftBaseline, ready: draftReady, paused: submitting, persist: persistQuizDraft,
@@ -281,7 +294,8 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
         setAnswers(loadedDraft);
         if (Object.keys(loadedDraft).length) {
           if (instantFeedback) {
-            void requestQuizFeedback(activeSessionId).then(({ feedback }) => {
+            void requestQuizFeedback(activeSessionId).then(({ feedback, explanations }) => {
+              setExplanations(current => ({ ...current, ...explanations }));
               setFeedbacks((current) => ({ ...current, ...feedback }));
             }).catch((error) => console.warn("Unable to restore Quiz feedback:", error));
           }
@@ -358,6 +372,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   // Cleanup auto-advance timer on unmount
   useEffect(() => {
     return () => {
+      advanceVersion.current++;
       if (autoAdvanceTimerRef.current) {
         clearTimeout(autoAdvanceTimerRef.current);
       }
@@ -393,19 +408,31 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     const nextAnswers = { ...answers, [currentQ.id]: originalLetter };
     setAnswers(nextAnswers);
 
+    const request = instantFeedback && sessionId
+      ? loadFeedback(sessionId, currentQ.id, originalLetter, true) : null;
+    if (request) {
+      pendingFeedback.current.set(currentQ.id, request);
+      void request.catch(error => console.warn("Quiz feedback pending retry:", error));
+    }
+
     // Auto advance if configured
     if (quizConfig.autoAdvance) {
       if (autoAdvanceTimerRef.current) {
         clearTimeout(autoAdvanceTimerRef.current);
       }
       const waitTime = (quizConfig.autoAdvanceSeconds || 2) * 1000;
-      autoAdvanceTimerRef.current = setTimeout(() => {
-        handleNext(nextAnswers);
-      }, waitTime);
+      const version = ++advanceVersion.current;
+      const schedule = () => {
+        if (version !== advanceVersion.current) return;
+        autoAdvanceTimerRef.current = setTimeout(() => handleNext(nextAnswers), waitTime);
+      };
+      if (request) void request.then(schedule, () => { if (advanceVersion.current === version) console.warn("Auto advance paused"); });
+      else schedule();
     }
   };
 
   const handlePrev = () => {
+    advanceVersion.current++;
     if (autoAdvanceTimerRef.current) {
       clearTimeout(autoAdvanceTimerRef.current);
       autoAdvanceTimerRef.current = null;
@@ -416,6 +443,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   };
 
   const handleNext = (overrideAnswers?: Record<string, string>) => {
+    advanceVersion.current++;
     if (autoAdvanceTimerRef.current) {
       clearTimeout(autoAdvanceTimerRef.current);
       autoAdvanceTimerRef.current = null;
@@ -463,7 +491,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   return (
     <div className="min-h-screen flex flex-col bg-[#f5f5f7] dark:bg-[#000000] text-slate-900 dark:text-slate-100 transition-colors">
       {/* Top Navbar */}
-      <AutoSaveIndicator {...draftSync} />
+
       <header className="sticky top-0 z-40 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-2xl border-b border-black/5 dark:border-white/10 px-4 sm:px-6 py-3.5 transition-all">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-4">
           {/* Left: Quiz Info */}
@@ -510,6 +538,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
               type="button" aria-label="Rời bài làm" disabled={!draftReady || submitting}
               onClick={() => {
                 if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+                advanceVersion.current++;
                 exitWork.show();
               }}
               className={clsx(
@@ -615,8 +644,8 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
                 letterStyle = "bg-red-500 text-white font-extrabold";
               } else {
                 // Other non-target options are dimmed out
-                cardStyle = "opacity-30 bg-slate-100/50 dark:bg-white/5 border-transparent text-slate-400 dark:text-slate-500 pointer-events-none transition-opacity duration-300";
-                letterStyle = "bg-slate-200/50 dark:bg-white/5 text-slate-400";
+                cardStyle = "bg-slate-100/50 dark:bg-white/5 border-transparent text-slate-600 dark:text-slate-300 pointer-events-none transition-opacity duration-300";
+                letterStyle = "bg-slate-200/50 dark:bg-white/5 text-slate-600 dark:text-slate-300";
               }
             } else if (isSelected) {
               cardStyle = "border-[#0066cc] bg-blue-50 ring-2 ring-blue-500/30 dark:bg-blue-950/45";
@@ -661,6 +690,43 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
           })}
         </div>
 
+        {/* Feedback for the selected option */}
+        {currentFeedback && (
+          <div role="status"
+            className={clsx(
+              "rounded-[2rem] p-4 sm:p-5 mb-5 min-w-0 animate-slide-up shadow-xl backdrop-blur-2xl border transition-all",
+              currentFeedback.isCorrect
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-200"
+                : "bg-red-500/10 border-red-500/30 text-red-900 dark:text-red-200"
+            )}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={clsx(
+                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white",
+                  currentFeedback.isCorrect ? "bg-emerald-600" : "bg-red-600"
+                )}
+              >
+                {currentFeedback.isCorrect ? (
+                  <CheckCircle2 className="h-6 w-6" />
+                ) : (
+                  <XCircle className="h-6 w-6" />
+                )}
+              </div>
+              <div>
+                <p className="text-sm font-black">
+                  {currentFeedback.isCorrect ? "Chính xác! Làm tốt lắm 🎉" : "Chưa chính xác!"}
+                </p>
+                <p className="text-sm mt-0.5">Đáp án đúng là {currentFeedback.correctChoice}.</p>
+              </div>
+            </div>
+            <div className="mt-3 border-t border-black/10 dark:border-white/15 pt-3 text-sm leading-relaxed text-slate-800 dark:text-slate-100">
+              <p className="mb-1 font-bold">{explanations[currentQ.id] ? "Giải thích" : "Phương án đúng"}</p>
+              <MathText text={explanations[currentQ.id] || displayOptions?.find(opt => opt.originalLetter === correctAnswer)?.text || ""} />
+            </div>
+          </div>
+        )}
+
         {/* Navigation Bar (Quay lại câu trước & Tiến tới câu tiếp theo) */}
         <div className="flex items-center justify-between gap-3 mb-6">
           <button
@@ -697,64 +763,6 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
           )}
         </div>
 
-        {/* Bottom Feedback Bar & Action Button */}
-        {currentFeedback && (
-          <div
-            className={clsx(
-              "rounded-[2rem] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-slide-up shadow-xl backdrop-blur-2xl border transition-all",
-              currentFeedback.isCorrect
-                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-200"
-                : "bg-red-500/10 border-red-500/30 text-red-900 dark:text-red-200"
-            )}
-          >
-            <div className="flex items-center gap-3">
-              <div
-                className={clsx(
-                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white",
-                  currentFeedback.isCorrect ? "bg-emerald-600" : "bg-red-600"
-                )}
-              >
-                {currentFeedback.isCorrect ? (
-                  <CheckCircle2 className="h-6 w-6" />
-                ) : (
-                  <XCircle className="h-6 w-6" />
-                )}
-              </div>
-              <div>
-                <p className="text-sm font-black">
-                  {currentFeedback.isCorrect ? "Chính xác! Làm tốt lắm 🎉" : "Chưa chính xác!"}
-                </p>
-                <p className="text-xs opacity-80 mt-0.5">
-                  {currentFeedback.isCorrect
-                    ? "Hãy tiếp tục phát huy ở câu tiếp theo!"
-                    : `Đáp án đúng là phương án ${currentFeedback.correctChoice}. Hãy ghi nhớ nhé!`}
-                </p>
-              </div>
-            </div>
-
-            <button
-              onClick={() => handleNext()}
-              disabled={submitting}
-              className={clsx(
-                "inline-flex items-center justify-center gap-2 rounded-full px-7 py-3 text-xs sm:text-sm font-black text-white shadow-lg active:scale-95 transition-all self-end sm:self-auto",
-                currentFeedback.isCorrect
-                  ? "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/30"
-                  : "bg-[#0066cc] hover:bg-[#005bb5] shadow-blue-500/30"
-              )}
-            >
-              {submitting ? (
-                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <>
-                  <span>
-                    {currentIndex < totalQuestions - 1 ? "Câu tiếp theo" : "Xem kết quả"}
-                  </span>
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
-          </div>
-        )}
       </main>
 
       {exitWork.open && !submitting && <ExitWorkDialog answered={answeredCount} total={totalQuestions}
