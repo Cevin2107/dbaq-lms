@@ -189,6 +189,14 @@ export function fetchQuestions(assignmentId: string): Promise<Question[]> {
   return readQuestions(assignmentId, false);
 }
 
+// Only the taking page for instant-feedback practice quizzes needs local grading data.
+export function fetchQuizQuestions(assignment: Assignment): Promise<(Question & { explanation?: string })[]> {
+  if (assignment.type !== "QUIZ" || assignment.isHidden || assignment.hideScore || assignment.quizConfig?.instantFeedback === false) {
+    return fetchQuestions(assignment.id);
+  }
+  return readQuestions(assignment.id, false, undefined, true);
+}
+
 // Call only after checking admin authorization. Draft questions are invisible to the public client.
 export function fetchQuestionsAdmin(assignmentId: string, signal?: AbortSignal): Promise<Question[]> {
   return readQuestions(assignmentId, true, signal);
@@ -197,12 +205,16 @@ export function fetchQuestionsAdmin(assignmentId: string, signal?: AbortSignal):
 async function readQuestions(
   assignmentId: string,
   admin: boolean,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  localQuiz = false
 ): Promise<Question[]> {
   const table = getSupabaseAdmin().from("questions");
   const query = admin
     ? table.select("*, question_import_metadata(external_id, explanation, source, requires_image, needs_review, reviewed)")
-    : table.select("id, assignment_id, order, type, content, choices, points, image_url, sub_questions, assignments!inner(is_hidden)")
+    : localQuiz
+      ? table.select("id, assignment_id, order, type, content, choices, points, image_url, sub_questions, answer_key, question_import_metadata(explanation), assignments!inner(is_hidden)")
+        .eq("assignments.is_hidden", false)
+      : table.select("id, assignment_id, order, type, content, choices, points, image_url, sub_questions, assignments!inner(is_hidden)")
         .eq("assignments.is_hidden", false);
   const ordered = query
     .eq("assignment_id", assignmentId)
@@ -219,6 +231,10 @@ async function readQuestions(
     type: row.type,
     content: row.content,
     choices: row.choices,
+    ...(localQuiz && row.type === "mcq" ? {
+      answerKey: row.answer_key?.trim().toUpperCase(),
+      explanation: row.question_import_metadata?.explanation?.trim() || undefined,
+    } : {}),
     ...(admin ? { answerKey: row.answer_key, importMetadata: row.question_import_metadata ?? undefined } : {}),
     points: row.points,
     imageUrl: row.image_url,

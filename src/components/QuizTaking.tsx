@@ -30,20 +30,20 @@ import { useAssignmentTimer } from "@/features/assignments/hooks/useAssignmentTi
 
 interface Props {
   assignment: Assignment;
-  questions: Question[];
+  questions: (Question & { explanation?: string })[];
   initialStudentName?: string;
 }
 
-async function requestQuizFeedback(sessionId: string, answer?: { questionId: string; choice: string }, keepalive = false) {
+async function requestQuizFeedback(sessionId: string, answer: { questionId: string; choice: string }, keepalive = false) {
   const response = await fetch(`/api/student-sessions/${sessionId}/quiz-feedback`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(answer ?? {}),
+    body: JSON.stringify(answer),
     signal: AbortSignal.timeout(6000),
     keepalive,
   });
   if (!response.ok) throw new Error("Quiz feedback unavailable");
-  return await response.json() as { selected: string | null; feedback: Record<string, string>; explanations?: Record<string, string> };
+  return await response.json() as { selected: string | null };
 }
 
 function shuffleArray<T>(array: T[]): T[] {
@@ -129,10 +129,6 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [feedbacks, setFeedbacks] = useState<Record<string, string>>({});
-  const [explanations, setExplanations] = useState<Record<string, string>>({});
-  const pendingFeedback = useRef(new Map<string, ReturnType<typeof requestQuizFeedback>>());
-  const advanceVersion = useRef(0);
   const [startTime] = useState(Date.now());
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -152,7 +148,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   const currentQ = preparedQuestions[currentIndex];
   const totalQuestions = preparedQuestions.length;
   const selectedAnswer = currentQ ? answers[currentQ.id] : undefined;
-  const correctAnswer = instantFeedback && currentQ ? feedbacks[currentQ.id] : undefined;
+  const correctAnswer = instantFeedback && currentQ ? currentQ.answerKey : undefined;
   const displayOptions = currentQ ? questionOptionsMap[currentQ.id]?.displayOptions : undefined;
   const currentFeedback = selectedAnswer && correctAnswer ? {
     isCorrect: selectedAnswer === correctAnswer,
@@ -195,38 +191,23 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     }
   }, [soundEnabled]);
 
-  const loadFeedback = useCallback(async (id: string, questionId: string, choice: string, keepalive: boolean) => {
-    const response = await requestQuizFeedback(id, { questionId, choice }, keepalive);
-    const { selected, feedback, explanations } = response;
-    setExplanations(current => ({ ...current, ...explanations }));
-    const saved = selected ?? choice;
-    if (saved !== choice) {
-      setAnswers((current) => current[questionId] === choice ? { ...current, [questionId]: saved } : current);
-    }
-    setFeedbacks((current) => ({ ...current, ...feedback }));
-    if (feedback[questionId]) playSound(saved === feedback[questionId]);
-    return response;
-  }, [playSound]);
-
   const persistQuizDraft = useCallback(async (id: string, changes: DraftFields, keepalive: boolean) => {
     if (!instantFeedback) return saveWorkDraft(id, changes, keepalive);
     const confirmed: DraftFields = {};
     for (const [questionId, choice] of Object.entries(changes)) {
-      try {
-        // Reuse the immediate click request instead of grading twice.
-        const response = await (pendingFeedback.current.get(questionId) ?? loadFeedback(id, questionId, choice, keepalive));
-        confirmed[questionId] = response.selected ?? choice;
-      } catch (error) {
-        console.warn("Retrying Quiz feedback after saving draft:", error);
+      const { selected } = await requestQuizFeedback(id, { questionId, choice }, keepalive).catch(async error => {
+        console.warn("Quiz sync unavailable, using draft storage:", error);
         await saveWorkDraft(id, { [questionId]: choice }, keepalive);
-        const response = await loadFeedback(id, questionId, choice, keepalive);
-        confirmed[questionId] = response.selected ?? choice;
-      } finally {
-        pendingFeedback.current.delete(questionId);
+        return { selected: choice };
+      });
+      const saved = selected ?? choice;
+      confirmed[questionId] = saved;
+      if (saved !== choice) {
+        setAnswers(current => current[questionId] === choice ? { ...current, [questionId]: saved } : current);
       }
     }
     return confirmed;
-  }, [instantFeedback, loadFeedback]);
+  }, [instantFeedback]);
 
   const draftSync = useDraftSync({
     sessionId, draftKey, current: answers, baseline: draftBaseline, ready: draftReady, paused: submitting, persist: persistQuizDraft,
@@ -293,12 +274,6 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
         draftBaseline.current = restored.baseline;
         setAnswers(loadedDraft);
         if (Object.keys(loadedDraft).length) {
-          if (instantFeedback) {
-            void requestQuizFeedback(activeSessionId).then(({ feedback, explanations }) => {
-              setExplanations(current => ({ ...current, ...explanations }));
-              setFeedbacks((current) => ({ ...current, ...feedback }));
-            }).catch((error) => console.warn("Unable to restore Quiz feedback:", error));
-          }
           const firstUnansweredIndex = preparedQuestions.findIndex((question) => !loadedDraft[question.id]);
           setCurrentIndex(firstUnansweredIndex === -1 ? Math.max(0, preparedQuestions.length - 1) : firstUnansweredIndex);
         }
@@ -310,7 +285,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     };
 
     initOrResumeSession();
-  }, [assignment.id, initialStudentName, studentName, draftKey, preparedQuestions, instantFeedback]);
+  }, [assignment.id, initialStudentName, studentName, draftKey, preparedQuestions]);
 
   // Submit handler
   const handleFinish = useCallback(
@@ -372,7 +347,6 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   // Cleanup auto-advance timer on unmount
   useEffect(() => {
     return () => {
-      advanceVersion.current++;
       if (autoAdvanceTimerRef.current) {
         clearTimeout(autoAdvanceTimerRef.current);
       }
@@ -408,12 +382,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
     const nextAnswers = { ...answers, [currentQ.id]: originalLetter };
     setAnswers(nextAnswers);
 
-    const request = instantFeedback && sessionId
-      ? loadFeedback(sessionId, currentQ.id, originalLetter, true) : null;
-    if (request) {
-      pendingFeedback.current.set(currentQ.id, request);
-      void request.catch(error => console.warn("Quiz feedback pending retry:", error));
-    }
+    if (correctAnswer) playSound(originalLetter === correctAnswer);
 
     // Auto advance if configured
     if (quizConfig.autoAdvance) {
@@ -421,18 +390,11 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
         clearTimeout(autoAdvanceTimerRef.current);
       }
       const waitTime = (quizConfig.autoAdvanceSeconds || 2) * 1000;
-      const version = ++advanceVersion.current;
-      const schedule = () => {
-        if (version !== advanceVersion.current) return;
-        autoAdvanceTimerRef.current = setTimeout(() => handleNext(nextAnswers), waitTime);
-      };
-      if (request) void request.then(schedule, () => { if (advanceVersion.current === version) console.warn("Auto advance paused"); });
-      else schedule();
+      autoAdvanceTimerRef.current = setTimeout(() => handleNext(nextAnswers), waitTime);
     }
   };
 
   const handlePrev = () => {
-    advanceVersion.current++;
     if (autoAdvanceTimerRef.current) {
       clearTimeout(autoAdvanceTimerRef.current);
       autoAdvanceTimerRef.current = null;
@@ -443,7 +405,6 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
   };
 
   const handleNext = (overrideAnswers?: Record<string, string>) => {
-    advanceVersion.current++;
     if (autoAdvanceTimerRef.current) {
       clearTimeout(autoAdvanceTimerRef.current);
       autoAdvanceTimerRef.current = null;
@@ -538,7 +499,6 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
               type="button" aria-label="Rời bài làm" disabled={!draftReady || submitting}
               onClick={() => {
                 if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
-                advanceVersion.current++;
                 exitWork.show();
               }}
               className={clsx(
@@ -721,8 +681,8 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
               </div>
             </div>
             <div className="mt-3 border-t border-black/10 dark:border-white/15 pt-3 text-sm leading-relaxed text-slate-800 dark:text-slate-100">
-              <p className="mb-1 font-bold">{explanations[currentQ.id] ? "Giải thích" : "Phương án đúng"}</p>
-              <MathText text={explanations[currentQ.id] || displayOptions?.find(opt => opt.originalLetter === correctAnswer)?.text || ""} />
+              <p className="mb-1 font-bold">{currentQ.explanation ? "Giải thích" : "Phương án đúng"}</p>
+              <MathText text={currentQ.explanation || displayOptions?.find(opt => opt.originalLetter === correctAnswer)?.text || ""} />
             </div>
           </div>
         )}

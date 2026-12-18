@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { AssignmentTaking } from "@/components/AssignmentTaking";
 import { QuizTaking } from "@/components/QuizTaking";
-import { fetchAssignmentById, fetchQuestions } from "@/lib/supabaseHelpers";
+import { fetchAssignmentById, fetchQuestions, fetchQuizQuestions } from "@/lib/supabaseHelpers";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
@@ -35,7 +35,7 @@ export default async function AssignmentPage({ params }: {
   const assignment = await fetchAssignmentById(id);
   if (!assignment) return notFound();
 
-  const questions = await fetchQuestions(assignment.id);
+  const questions = await (assignment.type === "QUIZ" ? fetchQuizQuestions(assignment) : fetchQuestions(assignment.id));
   const studentName = user?.user_metadata?.full_name || 'Học sinh';
 
   if (assignment.type === "QUIZ") {
