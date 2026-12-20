@@ -148,7 +148,7 @@ export function weeklyProgress(student: Snapshot, now: number, end?: number) {
     average === null ? "Tuần tới mình cùng giữ nhịp luyện tập nhé!"
       : average >= 8 ? "Em làm tốt lắm! Tuần tới mình phát huy nhé."
       : average >= 5 ? "Tuần tới mình luyện thêm phần còn vướng để nắm bài chắc hơn nhé!"
-      : "Tuần tới mình cố gắng thêm nhé. Em có thể xem lại bài đã làm và hỏi gia sư phần chưa hiểu.",
+      : "Tuần tới mình cố gắng thêm nhé. Em có thể xem lại bài đã làm và hỏi anh Quân phần chưa hiểu.",
   ].join("\n");
 }
 
@@ -210,7 +210,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
       "🔷 " + work.title,
       "🕒 Hạn nộp: " + clock(due) + " " + dateLabel(due),
       "",
-      "Em ơi, bài này đã qua hạn nộp và mình chưa thấy bài của em. Bài nộp muộn có thể áp dụng hình phạt theo quy định của gia sư. Nếu em chưa kịp làm hoặc cần thêm thời gian, em cứ nhắn gia sư để xin gia hạn nhé.",
+      "Em ơi, bài này đã qua hạn nộp và mình chưa thấy bài của em. Bài nộp muộn có thể áp dụng hình phạt theo quy định của anh Quân. Nếu em chưa kịp làm hoặc cần thêm thời gian, em cứ nhắn anh Quân để xin gia hạn nhé.",
     ].join("\n"));
   }
   for (const w of open) {
@@ -318,11 +318,15 @@ export function changes(before: Slot[], after: Slot[]) {
   const current = new Set(after.map(key));
   const removed = before.filter((slot) => !current.has(key(slot))).map(slotText);
   const added = after.filter((slot) => !old.has(key(slot))).map(slotText);
-  return removed.length || added.length
-    ? ["📅 LỊCH HỌC THAY ĐỔI", "Em ơi, lịch học của em vừa có thay đổi. Em xem lại các ca bên dưới để sắp xếp thời gian nhé!", ...(removed.length ? ["", "🔷 CA ĐÃ BỎ", ...removed] : []), ...(added.length ? ["", "🔷 CA ĐÃ THÊM", ...added] : [])].join(
-        "\n",
-      )
-    : null;
+  if (!removed.length && !added.length) return null;
+  return [
+    "📅 LỊCH HỌC THAY ĐỔI",
+    "Em ơi, lịch học của em vừa có thay đổi. Em xem lại các ca bên dưới để sắp xếp thời gian nhé!",
+    ...(removed.length ? ["", "🔷 CA ĐÃ BỎ", ...removed] : []),
+    ...(added.length ? ["", "🔷 CA ĐÃ THÊM", ...added] : []),
+    "",
+    "❗ Nếu em muốn đổi giờ học, ngày học thì nhắn trực tiếp cho anh Quân, ví dụ muốn đổi từ 08:30 thành 09:00 thì cũng nhắn anh Quân để anh biết nhé!",
+  ].join("\n");
 }
 export function limitText(text: string) {
   if (text.length <= 2000) return text;

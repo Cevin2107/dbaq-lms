@@ -57,6 +57,7 @@ assert.ok(
 );
 assert.equal(changes([slot], [slot]), null);
 assert.match(changes([slot], []), /CA ĐÃ BỎ/);
+assert.match(changes([slot], [{ ...slot, day: 3 }]), /CA ĐÃ BỎ[\s\S]*CA ĐÃ THÊM[\s\S]*❗ Nếu em muốn đổi giờ học, ngày học thì nhắn trực tiếp cho anh Quân[\s\S]*08:30 thành 09:00/);
 assert.ok(limitText("🙂".repeat(1500)).length <= 2000);
 assert.match(plan(data, defaults, now).reply("lịch học"), /Ca tối/);
 assert.match(plan(data, defaults, now).reply("bài tập"), /example.test/);
@@ -133,7 +134,7 @@ assert.match(allDeadlines, /NHẮC HẠN NỘP[\s\S]*🔷 CÓ HẠN NỘP[\s\S]*
 assert.doesNotMatch(allDeadlines, /Không hạn|Bài cũ|Bài đã nộp/);
 const overdueWork = { ...work, due: new Date(now - 60_000).toISOString() };
 const overdue = plan({ ...data, work: [overdueWork] }, defaults, now).jobs.find((job) => job.kind === "overdue");
-assert.match(overdue.text, /hình phạt theo quy định của gia sư[\s\S]*xin gia hạn/);
+assert.match(overdue.text, /hình phạt theo quy định của anh Quân[\s\S]*xin gia hạn/);
 assert.ok(!kinds(now + 6 * 3600000, {}, { ...data, work: [overdueWork] }).includes("overdue"));
 assert.ok(!kinds(now, {}, { ...data, work: [{ ...overdueWork, done: true }] }).includes("overdue"));
 assert.match(logic.extensionMessage(work, now), /Hạn mới:[\s\S]*24 giờ/);
