@@ -214,8 +214,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
       .sort((a, b) => a - b)) {
       const at = due - h * hour;
       if (now < at) continue;
-      if (!cfg.daily || Math.abs(at - daily) > 30 * minute || due <= daily)
-        add("deadline", w.id + ":" + due + ":" + h, Math.min(due, at + hour), "⏰ NHẮC HẠN NỘP\n\n" +
+      add("deadline", w.id + ":" + due + ":" + h, Math.min(due, at + hour), "⏰ NHẮC HẠN NỘP\n\n" +
           "Em ơi, bài này còn " + timeRemaining(due - now) +
           " để hoàn thành. Em tranh thủ làm bài để ôn lại kiến thức trước buổi học nhé!\n\n" +
           workLine(w, true));

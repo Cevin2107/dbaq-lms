@@ -31,7 +31,7 @@ const work = {
 const data = { name: "An", slots: [slot], work: [work] };
 const kinds = (t, cfg = {}, s = data) =>
   plan(s, { ...defaults, ...cfg }, t).jobs.map((j) => j.kind);
-assert.deepEqual(kinds(now), ["daily", "new", "lesson"]);
+assert.deepEqual(kinds(now), ["daily", "new", "deadline", "lesson"]);
 assert.ok(kinds(now, { daily: false }).includes("deadline"));
 assert.ok(!kinds(now + 3600000).includes("lesson"));
 assert.ok(kinds(now + 3600000).includes("weekly"));
@@ -138,6 +138,17 @@ assert.ok(!kinds(now + 6 * 3600000, {}, { ...data, work: [overdueWork] }).includ
 assert.ok(!kinds(now, {}, { ...data, work: [{ ...overdueWork, done: true }] }).includes("overdue"));
 assert.match(logic.extensionMessage(work, now), /Hạn mới:[\s\S]*24 giờ/);
 assert.equal(logic.extensionMessage(overdueWork, now), undefined);
+const reminderSettings = { ...defaults, hours: "24,6,1" };
+const nearDue = { ...data, work: [{ ...work, due: new Date(now + 3600000).toISOString() }] };
+const deadlines = (time, student = nearDue) => plan(student, reminderSettings, time).jobs.filter((job) => job.kind === "deadline");
+for (const hours of [24, 6, 1]) {
+  const threshold = now + (1 - hours) * 3600000;
+  assert.equal(deadlines(threshold - 1).length, 0);
+  assert.equal(deadlines(threshold)[0].key.split(":").at(-1), String(hours));
+}
+assert.match(deadlines(now + 4 * 60000)[0].text, /56 phút/);
+assert.equal(deadlines(now + 3600000).length, 0);
+assert.equal(deadlines(now, { ...nearDue, work: [{ ...nearDue.work[0], done: true }] }).length, 0);
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,

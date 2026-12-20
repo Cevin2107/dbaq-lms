@@ -514,7 +514,7 @@ export default function ZaloAdmin() {
               <label className="block space-y-1">Số giờ nhắc trước hạn nộp
                 <input className={field} value={c.settings.hours} placeholder="24,6"
                   onChange={(e) => update({ hours: e.target.value })} />
-                <span className="text-xs text-slate-600 dark:text-slate-300">Ví dụ 24,6 để đặt hai mốc nhắc.</span>
+                <span className="text-xs text-slate-600 dark:text-slate-300">Ví dụ 24,6,1 để nhắc trước 24 giờ, 6 giờ và 1 giờ. Bot kiểm tra mỗi 5 phút.</span>
               </label>
               {notificationToggle("overdue")}
               {notificationToggle("extension")}
