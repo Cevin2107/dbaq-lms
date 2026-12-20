@@ -203,10 +203,17 @@ export default function ZaloAdmin() {
       {key === "empty" ? "Gửi tổng hợp khi đã hoàn thành hết" : labels[key]}
     </label>
   );
+  const historyStatusColor: Record<string, string> = {
+    sent: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+    failed: "bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-200",
+    retry: "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
+    queued: "bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200",
+  };
   const control = (
     <div className="flex flex-wrap gap-2">
       <input
         className={field + " flex-1 basis-48"}
+        aria-label="Tìm học sinh"
         placeholder="Tìm học sinh"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
@@ -234,17 +241,17 @@ export default function ZaloAdmin() {
     <div className={adminPageStyle + " text-sm text-slate-900 dark:text-slate-100"}>
       {header}
       <nav aria-label="Quản lý Zalo Bot"
-        className="flex gap-1 overflow-x-auto rounded-[1.5rem] border border-slate-200/70 bg-white/75 p-1.5 backdrop-blur-xl dark:border-white/10 dark:bg-white/5 sm:w-fit">
+        className="grid grid-cols-3 gap-1 rounded-[1.5rem] sm:flex sm:flex-wrap border border-slate-200/70 bg-white/75 p-1.5 backdrop-blur-xl dark:border-white/10 dark:bg-white/5 sm:w-fit">
         {tabs.map((label, index) => {
           const Icon = tabIcons[index];
           return (
             <button key={label} type="button" aria-pressed={tab === index}
-              className={"flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-[1.1rem] px-3 font-medium transition-colors sm:px-4 " +
+              className={"flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-[1.1rem] px-1 text-xs font-medium transition-colors sm:gap-2 sm:px-4 sm:text-sm " +
                 (tab === index
                   ? "bg-[#0066cc] text-white shadow-sm"
                   : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10")}
               onClick={() => change(index)}>
-              <Icon size={16} aria-hidden="true" />
+              <Icon size={16} aria-hidden="true" className="shrink-0" />
               {label}
             </button>
           );
@@ -509,7 +516,10 @@ export default function ZaloAdmin() {
             <h2 className="text-xl font-semibold tracking-tight">Soạn tin nhắn</h2>
             <p className="text-slate-600 dark:text-slate-300">Chọn học sinh và xem trước tin nhắn trước khi gửi.</p>
           </header>
-          {control}
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(230px,1fr)_minmax(0,2fr)]">
+            <section className="min-w-0 space-y-3 rounded-2xl border border-slate-200/80 p-4 dark:border-white/10">
+              <h3 className="font-semibold">Người nhận · {selected.length} đã chọn</h3>
+              {control}
           {!eligible.length && <p>Chưa có người nhận đang bật thông báo.</p>}
           <div className="max-h-52 overflow-auto">
             {eligible
@@ -529,6 +539,9 @@ export default function ZaloAdmin() {
                 </label>
               ))}
           </div>
+            </section>
+            <section className="min-w-0 space-y-4 rounded-2xl border border-slate-200/80 p-4 dark:border-white/10">
+              <h3 className="font-semibold">Nội dung tin nhắn</h3>
           <label className="block space-y-2 text-sm font-medium">
             <span>Loại tin nhắn</span>
             <select className={field} value={template} disabled={busy}
@@ -572,6 +585,8 @@ export default function ZaloAdmin() {
               </Button>
             </>
           )}
+            </section>
+          </div>
         </section>
       )}
       {tab === 5 && (
@@ -599,36 +614,47 @@ export default function ZaloAdmin() {
             <p className="text-slate-600 dark:text-slate-300">Tra cứu kết quả gửi theo học sinh và trạng thái.</p>
           </header>
           {control}
-          <p>500 tin gần nhất · Nhấn Làm mới để xem kết quả.</p>
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            {history.length} kết quả trong tối đa 500 tin gần nhất
+          </p>
           {recipient && (
             <Button variant="outline" onClick={() => setRecipient("")}>
               Xem mọi học sinh
             </Button>
           )}
           {!history.length && <p>Chưa có tin nhắn phù hợp.</p>}
-          {history.map((j) => (
-            <div key={j.id} className="border-t border-black/10 py-2 dark:border-white/10">
-              <strong>
-                {name(links.find((l) => l.id === j.link_id))} · {kinds[j.kind]}
-              </strong>
-              <p>
-                {date(j.updated_at)} · {status[j.state]} {j.reason}
-              </p>
-              {j.state === "sent" && (
-                <details className="mt-2 rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
-                  <summary className="cursor-pointer font-medium">Nội dung đã gửi</summary>
-                  <p className="mt-3 whitespace-pre-wrap break-words">
-                    {j.sentText ?? "Tin nhắn này được gửi trước khi hệ thống lưu nội dung."}
-                  </p>
-                </details>
-              )}
-              {j.state === "retry" && Date.parse(j.expires) > Date.now() && (
-                <Button variant="outline" onClick={() => act("retry", { id: j.id }, "Thử gửi lại tin này?")}>
-                  Thử lại
-                </Button>
-              )}
-            </div>
-          ))}
+          <ul className="space-y-3">
+            {history.map((job) => (
+              <li key={job.id} className="space-y-3 rounded-[1.25rem] border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-white/5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="break-words font-semibold">{name(links.find((link) => link.id === job.link_id))}</p>
+                    <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                      {kinds[job.kind] ?? job.kind} · {date(job.updated_at)}
+                    </p>
+                  </div>
+                  <span className={"rounded-full px-2.5 py-1 text-xs font-medium " +
+                    (historyStatusColor[job.state] ?? "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200")}>
+                    {status[job.state]}
+                  </span>
+                </div>
+                {job.reason && <p className="text-sm text-slate-600 dark:text-slate-300">{job.reason}</p>}
+                {job.state === "sent" && (job.sentText ? (
+                  <details className="rounded-2xl bg-slate-50 px-3 py-2.5 dark:bg-black/25">
+                    <summary className="cursor-pointer font-medium text-[#0066cc] dark:text-blue-300">Nội dung đã gửi</summary>
+                    <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed">{job.sentText}</p>
+                  </details>
+                ) : (
+                  <p className="text-xs text-slate-600 dark:text-slate-300">Không lưu nội dung của tin cũ này.</p>
+                ))}
+                {job.state === "retry" && Date.parse(job.expires) > Date.now() && (
+                  <Button variant="outline" onClick={() => act("retry", { id: job.id }, "Thử gửi lại tin này?")}>
+                    Thử lại
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </div>
