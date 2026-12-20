@@ -1,5 +1,7 @@
 "use client";
 
+import { vietnamDateTimeToISO } from "@/lib/vietnamDateTime";
+import { DateTimeField24 } from "@/components/ui/DateTimeField24";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -57,12 +59,7 @@ export function CreateAssignmentModal({ isOpen, onClose }: CreateAssignmentModal
 
     setLoading(true);
     try {
-      let dueAtISO: string | undefined;
-      if (dueAt) {
-        const localDate = new Date(dueAt);
-        const offsetDiff = 7 * 60 + localDate.getTimezoneOffset();
-        dueAtISO = new Date(localDate.getTime() - offsetDiff * 60 * 1000).toISOString();
-      }
+      const dueAtISO = vietnamDateTimeToISO(dueAt) ?? undefined;
 
       const res = await fetch("/api/admin/assignments", {
         method: "POST",
@@ -241,10 +238,10 @@ export function CreateAssignmentModal({ isOpen, onClose }: CreateAssignmentModal
                 <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
                   <Clock className="h-3.5 w-3.5" /> Hạn nộp
                 </label>
-                <input
-                  type="datetime-local"
+                <DateTimeField24
+                  label="Hạn nộp"
                   value={dueAt}
-                  onChange={e => setDueAt(e.target.value)}
+                  onChange={setDueAt}
                   className="w-full px-3 py-3 rounded-xl bg-white dark:bg-black/40 border border-slate-200/80 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#0066cc] transition-all"
                 />
               </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { vietnamDateTimeFieldValue, vietnamDateTimeToISO } from "@/lib/vietnamDateTime";
+import { DateTimeField24 } from "@/components/ui/DateTimeField24";
 import { useConfirmation } from "@/components/ui/Confirmation";
 import { useState, useEffect } from "react";
 import { PanelLoading } from "@/components/ui/PanelLoading";
@@ -84,14 +86,6 @@ function normalizeInitialData(initialData: any): EditForm {
       allowRetry: quizConfig.allowRetry ?? true,
     },
   };
-}
-
-function toDatetimeLocalValue(value: string | null) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.substring(0, 16);
-  const offsetMs = date.getTimezoneOffset() * 60 * 1000;
-  return new Date(date.getTime() - offsetMs).toISOString().substring(0, 16);
 }
 
 function SettingToggle({
@@ -237,14 +231,7 @@ export function OverviewTab({ assignmentId, initialData, initialQuestions = [] }
     e.preventDefault();
     setLoading(true);
     try {
-      let dueAtISO = null;
-      if (editForm.due_at) {
-        const localDate = new Date(editForm.due_at);
-        const vietnamOffset = 7 * 60;
-        const localOffset = localDate.getTimezoneOffset();
-        const adjustedDate = new Date(localDate.getTime() - (vietnamOffset + localOffset) * 60 * 1000);
-        dueAtISO = adjustedDate.toISOString();
-      }
+      const dueAtISO = vietnamDateTimeToISO(editForm.due_at);
 
       const payload = {
         title: editForm.title,
@@ -391,10 +378,10 @@ export function OverviewTab({ assignmentId, initialData, initialQuestions = [] }
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                   <div>
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Hạn nộp</label>
-                    <input
-                      type="datetime-local"
-                      value={toDatetimeLocalValue(editForm.due_at)}
-                      onChange={(event) => setEditForm({ ...editForm, due_at: event.target.value || null })}
+                    <DateTimeField24
+                      label="Hạn nộp"
+                      value={vietnamDateTimeFieldValue(editForm.due_at)}
+                      onChange={(value) => setEditForm({ ...editForm, due_at: value || null })}
                       className={fieldClass}
                     />
                   </div>

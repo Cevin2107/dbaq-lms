@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField24 } from "@/components/ui/DateTimeField24";
 import { useConfirmation } from "@/components/ui/Confirmation";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
@@ -587,19 +588,17 @@ export default function TeachingSchedulePage() {
                   onChange={(e) => setNewShift({ ...newShift, name: e.target.value })}
                   className="w-full sm:flex-1 sm:min-w-[160px] px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
                 />
-                <div className="flex items-center gap-2">
-                  <input
-                    type="time"
-                    aria-label="Giờ bắt đầu" value={newShift.start_time}
-                    onChange={(e) => setNewShift({ ...newShift, start_time: e.target.value })}
-                    className="flex-1 sm:w-28 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
+                <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:w-auto">
+                  <TimeField24
+                    label="Giờ bắt đầu" value={newShift.start_time}
+                    onChange={(value) => setNewShift({ ...newShift, start_time: value })}
+                    className="px-3 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
                   />
                   <span className="text-slate-400 font-bold">-</span>
-                  <input
-                    type="time"
-                    aria-label="Giờ kết thúc" value={newShift.end_time}
-                    onChange={(e) => setNewShift({ ...newShift, end_time: e.target.value })}
-                    className="flex-1 sm:w-28 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
+                  <TimeField24
+                    label="Giờ kết thúc" value={newShift.end_time}
+                    onChange={(value) => setNewShift({ ...newShift, end_time: value })}
+                    className="px-3 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-semibold outline-none focus:border-[#0066cc]"
                   />
                 </div>
                 <Button

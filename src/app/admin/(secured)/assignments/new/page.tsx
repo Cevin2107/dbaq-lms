@@ -1,5 +1,7 @@
 "use client";
 
+import { DateTimeField24 } from "@/components/ui/DateTimeField24";
+import { vietnamDateTimeToISO } from "@/lib/vietnamDateTime";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import { useState } from "react";
@@ -46,18 +48,8 @@ export default function NewAssignmentPage() {
 
     const formData = new FormData(e.currentTarget);
     
-    // Convert datetime-local to Vietnam timezone (UTC+7)
-    let dueAtISO = null;
-    const dueAtInput = formData.get("dueAt") as string;
-    if (dueAtInput) {
-      const localDate = new Date(dueAtInput);
-      const vietnamOffset = 7 * 60; // UTC+7 in minutes
-      const localOffset = localDate.getTimezoneOffset(); // local offset from UTC
-      const offsetDiff = vietnamOffset + localOffset;
-      const adjustedDate = new Date(localDate.getTime() - offsetDiff * 60 * 1000);
-      dueAtISO = adjustedDate.toISOString();
-    }
-    
+    const dueAtISO = vietnamDateTimeToISO(formData.get("dueAt") as string | null);
+
     const data = {
       title: formData.get("title") as string,
       subject: resolvedSubject,
@@ -195,8 +187,8 @@ export default function NewAssignmentPage() {
               <div className="grid gap-5 md:grid-cols-3">
                 <div className="space-y-2">
                   <label className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">Hạn nộp bài</label>
-                  <input
-                    type="datetime-local"
+                  <DateTimeField24
+                    label="Hạn nộp bài"
                     name="dueAt"
                     className="w-full rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/5 px-4 py-3 text-xs sm:text-sm text-slate-900 dark:text-white transition focus:border-[#0066cc] focus:bg-white dark:focus:bg-[#18181b] focus:outline-none focus:ring-4 focus:ring-blue-500/15"
                   />

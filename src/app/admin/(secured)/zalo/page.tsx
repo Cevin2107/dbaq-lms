@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField24 } from "@/components/ui/DateTimeField24";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SystemDialog, useConfirmation } from "@/components/ui/Confirmation";
 import { useToast } from "@/components/ui/Toast";
@@ -491,10 +492,11 @@ export default function ZaloAdmin() {
               <legend className="px-2 font-semibold">Bài tập</legend>
               {notificationToggle("new")}
               {notificationToggle("daily")}
-              <label className="block space-y-1">Giờ gửi tổng hợp
-                <input className={field} type="time" value={c.settings.dailyAt}
-                  onChange={(e) => update({ dailyAt: e.target.value })} />
-              </label>
+              <div className="space-y-1">
+                  <p>Giờ gửi tổng hợp</p>
+                  <TimeField24 label="Giờ gửi tổng hợp" className={field} value={c.settings.dailyAt}
+                    onChange={(value) => update({ dailyAt: value })} />
+                </div>
               {notificationToggle("empty")}
               {notificationToggle("deadline")}
               <label className="block space-y-1">Số giờ nhắc trước hạn nộp
@@ -517,10 +519,11 @@ export default function ZaloAdmin() {
                     ))}
                   </select>
                 </label>
-                <label className="block space-y-1">Giờ gửi bản tin tuần
-                  <input className={field} type="time" value={c.settings.weeklyAt}
-                    onChange={(e) => update({ weeklyAt: e.target.value })} />
-                </label>
+                <div className="space-y-1">
+                  <p>Giờ gửi bản tin tuần</p>
+                  <TimeField24 label="Giờ gửi bản tin tuần" className={field} value={c.settings.weeklyAt}
+                    onChange={(value) => update({ weeklyAt: value })} />
+                </div>
               </div>
               {notificationToggle("changes")}
               {notificationToggle("lessonTomorrow")}
