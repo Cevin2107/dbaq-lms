@@ -101,6 +101,13 @@ assert.ok(longList.length <= 2000);
 assert.match(plan(data, defaults, now).reminders.nextWeek, /21\/12\/2026 – 27\/12\/2026/);
 assert.match(plan(data, defaults, now).reminders.nextWeek, /27\/12\/2026 · Chủ nhật/);
 assert.match(logic.weekSchedule([slot], now + 2 * 3600000, false), /20\/12\/2026 · Chủ nhật/);
+assert.ok(!kinds(now + 3600000).includes("progress"));
+const progress = plan(mixed, { ...defaults, progress: true }, now + 3600000).jobs.find((job) => job.kind === "progress");
+assert.match(progress.text, /1\/4/);
+assert.match(progress.text, /Còn 2 bài/);
+assert.ok(!plan(data, logic.studentSettings({ ...defaults, progress: true }, { progress: false }), now + 3600000)
+  .jobs.some((job) => job.kind === "progress"));
+assert.ok(!kinds(now + 3600000, { progress: true }, { ...data, work: [] }).includes("progress"));
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,

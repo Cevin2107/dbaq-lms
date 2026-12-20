@@ -6,6 +6,7 @@ export const labels = {
   changes: "Thay đổi lịch",
   lesson: "Nhắc giờ học",
   results: "Điểm đã công bố",
+  progress: "Tổng kết tiến độ hằng tuần",
 };
 export type NotificationPreferences = Partial<Record<keyof typeof labels | "empty", boolean>>;
 export const reminderLabels = {
@@ -32,6 +33,7 @@ export const defaults = {
   changes: true,
   lesson: true,
   results: false,
+  progress: false,
   empty: false,
   dailyAt: "19:00",
   weeklyDay: 7,
@@ -172,6 +174,20 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
         " buổi\n" +
         s.slots.map((x) => dateLabel(monday + (x.day - 2) * day) + " · " + slotText(x)).join("\n"),
     );
+  if (now < weekAt + 6 * hour && s.work.length) {
+    const completed = s.work.filter((work) => work.done).length;
+    const period = dateLabel(monday - 7 * day) + " – " + dateLabel(monday - day);
+    add("progress", vn(monday), weekAt + 6 * hour, [
+      "📊 TỔNG KẾT TIẾN ĐỘ TUẦN",
+      period,
+      "",
+      "Chào " + s.name + "! Đây là tiến độ hiện tại của em trên LMS:",
+      "• Đã hoàn thành " + completed + "/" + s.work.length + " bài được giao",
+      "• Còn " + open.length + " bài chưa nộp vẫn có thể làm",
+      "",
+      "Em xem bài và tiến độ của mình tại https://dbaq-lms.vercel.app/ nhé!",
+    ].join("\n"));
+  }
   const commands: Record<string, string> = {
     baitap: summary,
     lichhoc:

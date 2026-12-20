@@ -434,9 +434,10 @@ export default function ZaloAdmin() {
             <h2 className="text-xl font-semibold tracking-tight">Thông báo tự động</h2>
             <p className="text-slate-600 dark:text-slate-300">Chọn loại thông báo, thời điểm gửi và hạn mức mỗi tháng.</p>
           </header>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-blue-100 bg-blue-50/60 p-4 dark:border-white/10 dark:bg-blue-950/25">
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-blue-100 bg-blue-50/60 p-4 dark:border-white/10 dark:bg-blue-950/25 lg:col-span-2">
               <legend className="px-2 font-semibold">Gửi tin qua Zalo</legend>
+              <div className="grid items-center gap-3 sm:grid-cols-3">
               <label className="flex items-center gap-3 font-medium">
                 <input type="checkbox" className="size-4 accent-[#0066cc]"
                   disabled={!data.live && !c.enabled} checked={c.enabled}
@@ -447,7 +448,8 @@ export default function ZaloAdmin() {
                 <input className={field} type="number" min="0" value={c.budget}
                   onChange={(e) => setDraft({ ...c, budget: Number(e.target.value) })} />
               </label>
-              <p className="text-slate-600 dark:text-slate-300">Đã giữ {data.c.used} lượt trong tháng.</p>
+              <p className="text-slate-600 dark:text-slate-300 sm:text-right">Đã giữ {data.c.used}/{data.c.budget} lượt trong tháng.</p>
+              </div>
             </fieldset>
             <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5">
               <legend className="px-2 font-semibold">Bài tập</legend>
@@ -469,7 +471,7 @@ export default function ZaloAdmin() {
               <legend className="px-2 font-semibold">Lịch học</legend>
               {notificationToggle("weekly")}
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1">Ngày gửi lịch tuần
+                <label className="block space-y-1">Ngày gửi bản tin tuần
                   <select className={field} value={c.settings.weeklyDay}
                     onChange={(e) => update({ weeklyDay: Number(e.target.value) })}>
                     {[1, 2, 3, 4, 5, 6, 7].map((day) => (
@@ -477,7 +479,7 @@ export default function ZaloAdmin() {
                     ))}
                   </select>
                 </label>
-                <label className="block space-y-1">Giờ gửi lịch tuần
+                <label className="block space-y-1">Giờ gửi bản tin tuần
                   <input className={field} type="time" value={c.settings.weeklyAt}
                     onChange={(e) => update({ weeklyAt: e.target.value })} />
                 </label>
@@ -489,10 +491,20 @@ export default function ZaloAdmin() {
                   onChange={(e) => update({ minutes: Number(e.target.value) })} />
               </label>
             </fieldset>
-            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5">
+            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5 lg:col-span-2">
               <legend className="px-2 font-semibold">Kết quả học tập</legend>
-              {notificationToggle("results")}
-              <p className="text-slate-600 dark:text-slate-300">Bot chỉ gửi điểm của bài đã được công bố kết quả.</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-2">
+                  {notificationToggle("results")}
+                  <p className="px-3 text-xs text-slate-600 dark:text-slate-300">Gửi khi điểm của bài được công bố.</p>
+                </div>
+                <div className="space-y-2">
+                  {notificationToggle("progress")}
+                  <p className="px-3 text-xs text-slate-600 dark:text-slate-300">
+                    Gửi số bài đã hoàn thành và còn có thể làm theo ngày giờ gửi bản tin tuần.
+                  </p>
+                </div>
+              </div>
             </fieldset>
           </div>
           <Button
