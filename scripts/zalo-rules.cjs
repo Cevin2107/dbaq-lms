@@ -163,6 +163,7 @@ assert.equal(tomorrowReminders(reminderTime).length, 1);
 assert.equal(tomorrowReminders(reminderTime)[0].key, "lessonTomorrow:2026-12-21");
 assert.equal(tomorrowReminders(reminderTime + 1000)[0].key, tomorrowReminders(reminderTime)[0].key);
 assert.match(tomorrowReminders(reminderTime)[0].text, /anh Quân vào ca sáng, ca chiều, ca tối/);
+assert.match(tomorrowReminders(reminderTime)[0].text, /trước buổi học nhé!\n\n❗ Nếu em muốn đổi giờ học, ngày học[\s\S]*08:30 thành 09:00/);
 assert.match(tomorrowReminders(reminderTime)[0].text, /21\/12\/2026 · Thứ 2/);
 assert.equal(tomorrowReminders(reminderTime + 4 * 3600000).length, 0);
 assert.equal(tomorrowReminders(reminderTime, { ...defaults, lessonTomorrow: false }).length, 0);

@@ -67,6 +67,7 @@ export type Payload = Partial<Work> & {
   after?: Slot[];
   state?: string;
 };
+const scheduleChangeNote = "❗ Nếu em muốn đổi giờ học, ngày học thì nhắn trực tiếp cho anh Quân, ví dụ muốn đổi từ 08:30 thành 09:00 thì cũng nhắn anh Quân để anh biết nhé!";
 const minute = 60000,
   hour = minute * 60,
   day = 24 * hour;
@@ -254,6 +255,8 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
         ...tomorrowSlots.map((slot) => "🔷 " + dateLabel(tomorrow) + " · " + slotText(slot)),
         "",
         "Nếu còn bài chưa làm, em dành chút thời gian hoàn thành và xem lại kiến thức trước buổi học nhé!",
+        "",
+        scheduleChangeNote,
       ].join("\n"));
     }
   }
@@ -325,7 +328,7 @@ export function changes(before: Slot[], after: Slot[]) {
     ...(removed.length ? ["", "🔷 CA ĐÃ BỎ", ...removed] : []),
     ...(added.length ? ["", "🔷 CA ĐÃ THÊM", ...added] : []),
     "",
-    "❗ Nếu em muốn đổi giờ học, ngày học thì nhắn trực tiếp cho anh Quân, ví dụ muốn đổi từ 08:30 thành 09:00 thì cũng nhắn anh Quân để anh biết nhé!",
+    scheduleChangeNote,
   ].join("\n");
 }
 export function limitText(text: string) {
