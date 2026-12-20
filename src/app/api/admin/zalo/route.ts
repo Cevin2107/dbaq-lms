@@ -86,9 +86,6 @@ export async function POST(req: Request) {
         !Number.isInteger(s.weeklyDay) ||
         s.weeklyDay < 1 ||
         s.weeklyDay > 7 ||
-        !Number.isInteger(s.minutes) ||
-        s.minutes < 1 ||
-        s.minutes > 1440 ||
         typeof s.hours !== "string" ||
         !/^[1-9]\d{0,2}(,[1-9]\d{0,2}){0,5}$/.test(s.hours) ||
         Object.keys({ ...labels, empty: true }).some((k) => typeof s[k] !== "boolean")

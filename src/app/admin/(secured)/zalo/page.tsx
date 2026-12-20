@@ -64,6 +64,7 @@ const status: Record<string, string> = {
 };
 const kinds: Record<string, string> = {
   ...labels,
+  lesson: "Nhắc giờ học (cũ)",
   manual: "Thủ công",
   test: "Tin thử cũ",
   reminder: "Nhắc theo yêu cầu",
@@ -523,11 +524,6 @@ export default function ZaloAdmin() {
               </div>
               {notificationToggle("changes")}
               {notificationToggle("lessonTomorrow")}
-              {notificationToggle("lesson")}
-              <label className="block space-y-1">Số phút nhắc trước buổi học
-                <input className={field} type="number" min="1" max="1440" value={c.settings.minutes}
-                  onChange={(e) => update({ minutes: Number(e.target.value) })} />
-              </label>
             </fieldset>
             <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5 lg:col-span-2">
               <legend className="px-2 font-semibold">Kết quả học tập</legend>

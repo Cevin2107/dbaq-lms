@@ -31,9 +31,9 @@ const work = {
 const data = { name: "An", slots: [slot], work: [work] };
 const kinds = (t, cfg = {}, s = data) =>
   plan(s, { ...defaults, ...cfg }, t).jobs.map((j) => j.kind);
-assert.deepEqual(kinds(now), ["daily", "new", "deadline", "lesson"]);
+assert.deepEqual(kinds(now), ["daily", "new", "deadline"]);
 assert.ok(kinds(now, { daily: false }).includes("deadline"));
-assert.ok(!kinds(now + 3600000).includes("lesson"));
+assert.ok(!kinds(now, { lesson: true, minutes: 60 }).includes("lesson"));
 assert.ok(kinds(now + 3600000).includes("weekly"));
 assert.match(
   plan(data, defaults, now + 3600000).jobs.find((j) => j.kind === "weekly")

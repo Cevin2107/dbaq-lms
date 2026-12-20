@@ -6,7 +6,6 @@ export const labels = {
   extension: "Bài tập được gia hạn",
   weekly: "Lịch tuần tới",
   changes: "Thay đổi lịch",
-  lesson: "Nhắc giờ học",
   lessonTomorrow: "Nhắc lịch ngày mai lúc 20:00",
   results: "Điểm đã công bố",
   progress: "Tổng kết tiến độ hằng tuần",
@@ -38,7 +37,6 @@ export const defaults = {
   extension: true,
   weekly: true,
   changes: true,
-  lesson: true,
   lessonTomorrow: true,
   results: false,
   progress: false,
@@ -47,7 +45,6 @@ export const defaults = {
   weeklyDay: 7,
   weeklyAt: "20:00",
   hours: "24",
-  minutes: 60,
 };
 export type Settings = typeof defaults;
 export type Slot = { day: number; start: string; end: string; name: string };
@@ -240,8 +237,6 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
     .map((slot) => {
       let at = start(today, slot.start) + (slot.day - 1 - wd) * day;
       if (at <= now) at += 7 * day;
-      if (at - now <= cfg.minutes * minute)
-        add("lesson", String(at), at, "⏰ SẮP ĐẾN GIỜ HỌC\nEm ơi, mình nhắc em chuẩn bị cho buổi học nhé!\n\n🔷 " + slotName(slot) + "\n" + dateLabel(at) + " · " + slot.start + "–" + slot.end);
       return { at, slot };
     })
     .sort((a, b) => a.at - b.at);
