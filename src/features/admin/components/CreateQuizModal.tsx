@@ -263,8 +263,6 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
             </div>
           </div>
 
-          <RecipientPicker selected={assignedIds} onChange={setAssignedIds} disabled={loading} />
-
           {/* Quiz Config */}
           <div className="rounded-[1.5rem] border border-purple-500/20 bg-purple-50/50 dark:bg-purple-950/20 p-4 sm:p-5 space-y-3">
             <div className="flex items-center gap-2 text-sm font-bold text-purple-700 dark:text-purple-300">
@@ -341,7 +339,7 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
             </div>
           </div>
 
-          <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">Quiz hiển thị sau khi lưu. Bạn có thể chỉnh danh sách học sinh trong tab Giao bài.</p>
+          <RecipientPicker selected={assignedIds} onChange={setAssignedIds} disabled={loading} />
         </form>
 
         {/* Footer */}

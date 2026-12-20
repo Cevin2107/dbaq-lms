@@ -207,8 +207,6 @@ export function CreateAssignmentModal({ isOpen, onClose }: CreateAssignmentModal
               </div>
             </div>
 
-            <RecipientPicker selected={assignedIds} onChange={setAssignedIds} disabled={loading} />
-
             {/* Duration, Score, Due */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
@@ -271,7 +269,7 @@ export function CreateAssignmentModal({ isOpen, onClose }: CreateAssignmentModal
             </label>
           </div>
 
-          <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">Bài hiển thị sau khi lưu. Bạn có thể chỉnh danh sách học sinh trong tab Giao bài.</p>
+          <RecipientPicker selected={assignedIds} onChange={setAssignedIds} disabled={loading} />
         </form>
 
         {/* Footer */}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, Users } from "lucide-react";
+import { Users } from "lucide-react";
 
 type Student = { id: string; full_name: string };
 
@@ -53,8 +53,8 @@ export function RecipientPicker({ selected, onChange, disabled }: {
   }
 
   return (
-    <details className="group rounded-[1.25rem] border border-black/10 bg-white/70 text-sm text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-100">
-      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 [&::-webkit-details-marker]:hidden">
+    <section aria-label="Giao bài ngay" className="rounded-[1.25rem] border border-black/10 bg-white/70 text-sm text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-100">
+      <header className="flex items-center gap-3 p-4">
         <Users className="size-5 shrink-0 text-[#0066cc] dark:text-blue-400" />
         <span className="min-w-0 flex-1">
           <span className="block font-bold">Giao bài ngay</span>
@@ -63,8 +63,7 @@ export function RecipientPicker({ selected, onChange, disabled }: {
           </span>
         </span>
         {!!selected.length && <span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-bold text-blue-800">{selected.length} em</span>}
-        <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
-      </summary>
+      </header>
       <fieldset disabled={disabled} className="min-w-0 px-4 pb-4">
         {failed ? <div role="alert">Không tải được học sinh. <button type="button" className="font-semibold underline" onClick={() => setRetry(retry + 1)}>Thử lại</button></div>
           : !students ? <p role="status">Đang tải học sinh…</p>
@@ -90,6 +89,6 @@ export function RecipientPicker({ selected, onChange, disabled }: {
             </div>
           </>}
       </fieldset>
-    </details>
+    </section>
   );
 }
