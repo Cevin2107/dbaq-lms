@@ -308,16 +308,24 @@ export async function createAssignment(assignment: {
   if (res.error) throw res.error;
   const data = res.data;
 
+  let assignmentFailed = false;
   if (assignment.assignedIds && assignment.assignedIds.length > 0) {
     const insertData = assignment.assignedIds.map((id) => ({
       assignment_id: data.id,
       student_id: id,
     }));
-    await supabase.from("assignment_assignments").insert(insertData);
+    try {
+      const { error } = await supabase.from("assignment_assignments").insert(insertData);
+      if (error) throw error;
+    } catch (error) {
+      console.error("Created assignment but failed to save recipients", error);
+      assignmentFailed = true;
+    }
   }
 
   return {
     ...data,
+    assignmentFailed,
     type: parseAssignmentType(data),
     quizConfig: parseQuizConfig(data),
   };

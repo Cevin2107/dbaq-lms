@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { X, Zap, Clock, Target, Shuffle, Eye, BookOpen } from "lucide-react";
+import { RecipientPicker } from "./RecipientPicker";
 import Toast from "@/components/Toast";
 
 const SUBJECT_OPTIONS = ["Toán học", "Vật lý", "Hóa học", "Ngữ văn", "Tiếng Anh", "Lịch sử", "Địa lý", "Sinh học", "Tin học", "GDCD"];
@@ -21,6 +22,11 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
   const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
+
+  const [assignedIds, setAssignedIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!isOpen) setAssignedIds([]);
+  }, [isOpen]);
 
   // Form state
   const [title, setTitle] = useState("");
@@ -46,6 +52,7 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     const subject = subjectSelect === CUSTOM_VALUE ? subjectCustom.trim() : subjectSelect;
     const grade = gradeSelect === CUSTOM_VALUE ? gradeCustom.trim() : gradeSelect;
 
@@ -67,6 +74,7 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          assignedIds,
           title: title.trim(),
           subject,
           grade,
@@ -87,7 +95,11 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
 
       if (res.ok) {
         const data = await res.json();
-        // Keep loading=true so button displays loading spinner until navigation finishes
+        if (data.assignmentFailed) {
+          window.alert("Đã tạo bài nhưng chưa giao được. Hãy kiểm tra danh sách trong tab Giao bài.");
+          router.push(`/admin/assignments/${data.id}?tab=assign`);
+          return;
+        }
         router.push(`/admin/assignments/${data.id}?tab=questions`);
       } else {
         const err = await res.json().catch(() => ({}));
@@ -118,7 +130,7 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
       />
 
       {/* Panel */}
-      <div className="relative z-10 w-full sm:max-w-2xl max-h-screen sm:max-h-[92vh] flex flex-col rounded-none sm:rounded-[2rem] bg-white/95 dark:bg-[#121214]/95 backdrop-blur-2xl border-0 sm:border border-white/80 dark:border-white/10 shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full sm:max-w-2xl max-h-[100dvh] sm:max-h-[92vh] flex flex-col rounded-none sm:rounded-[2rem] bg-white/95 dark:bg-[#121214]/95 backdrop-blur-2xl border-0 sm:border border-white/80 dark:border-white/10 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between p-5 sm:p-6 border-b border-black/5 dark:border-white/10 flex-shrink-0">
           <div className="flex items-center gap-3">
@@ -251,6 +263,8 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
             </div>
           </div>
 
+          <RecipientPicker selected={assignedIds} onChange={setAssignedIds} disabled={loading} />
+
           {/* Quiz Config */}
           <div className="rounded-[1.5rem] border border-purple-500/20 bg-purple-50/50 dark:bg-purple-950/20 p-4 sm:p-5 space-y-3">
             <div className="flex items-center gap-2 text-sm font-bold text-purple-700 dark:text-purple-300">
@@ -327,7 +341,7 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
             </div>
           </div>
 
-          <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">Quiz hiển thị sau khi lưu. Chọn học sinh nhận bài ở bước Giao bài.</p>
+          <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/60 dark:text-blue-200">Quiz hiển thị sau khi lưu. Bạn có thể chỉnh danh sách học sinh trong tab Giao bài.</p>
         </form>
 
         {/* Footer */}
@@ -355,7 +369,7 @@ export function CreateQuizModal({ isOpen, onClose }: CreateQuizModalProps) {
             ) : (
               <Zap className="h-3.5 w-3.5" />
             )}
-            {loading ? "Đang tạo Quiz..." : "Lưu và soạn câu hỏi"}
+            {loading ? "Đang tạo Quiz..." : assignedIds.length ? `Tạo và giao cho ${assignedIds.length} em` : "Lưu và soạn câu hỏi"}
           </button>
         </div>
       </div>

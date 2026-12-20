@@ -10,6 +10,13 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
+    if (body.assignedIds !== undefined) {
+      if (!Array.isArray(body.assignedIds) || !body.assignedIds.every((id: unknown) =>
+        typeof id === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))) {
+        return NextResponse.json({ error: "Danh sách học sinh không hợp lệ." }, { status: 400 });
+      }
+      body.assignedIds = [...new Set(body.assignedIds)];
+    }
     const assignment = await createAssignment(body);
     return NextResponse.json(assignment);
   } catch (error) {
