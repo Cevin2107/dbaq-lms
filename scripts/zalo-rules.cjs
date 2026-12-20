@@ -1,0 +1,182 @@
+const assert = require("node:assert/strict");
+const ts = require("typescript"),
+  fs = require("fs");
+function load(name, imports = {}) {
+  const out = {};
+  const code = ts.transpileModule(fs.readFileSync(name, "utf8"), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  }).outputText;
+  new Function("exports", "require", code)(
+    out,
+    (id) => imports[id] || require(id),
+  );
+  return out;
+}
+const logic = load("src/lib/zalo/logic.ts");
+const { plan, defaults, changes, limitText } = logic;
+process.env.NEXT_PUBLIC_APP_URL = "https://example.test";
+const now = Date.parse("2026-12-20T19:00:00+07:00");
+const slot = { day: 8, start: "20:00", end: "21:00", name: "Ca tối" };
+const work = {
+  title: "Toán",
+  subject: "Toán",
+  id: "a",
+  due: new Date(now + 86400000).toISOString(),
+  done: false,
+  score: null,
+};
+const data = { name: "An", slots: [slot], work: [work] };
+const kinds = (t, cfg = {}, s = data) =>
+  plan(s, { ...defaults, ...cfg }, t).jobs.map((j) => j.kind);
+assert.deepEqual(kinds(now), ["daily", "new", "lesson"]);
+assert.ok(kinds(now, { daily: false }).includes("deadline"));
+assert.ok(!kinds(now + 3600000).includes("lesson"));
+assert.ok(kinds(now + 3600000).includes("weekly"));
+assert.match(
+  plan(data, defaults, now + 3600000).jobs.find((j) => j.kind === "weekly")
+    .text,
+  /21\/12\/2026 – 27\/12\/2026/,
+);
+assert.deepEqual(
+  kinds(now, {}, { ...data, slots: [], work: [{ ...work, done: true }] }),
+  [],
+);
+assert.deepEqual(
+  kinds(now, { empty: true }, { ...data, slots: [], work: [] }),
+  ["daily"],
+);
+assert.ok(
+  kinds(
+    now,
+    { results: true },
+    { ...data, work: [{ ...work, score: 0, done: true }] },
+  ).includes("results"),
+);
+assert.equal(changes([slot], [slot]), null);
+assert.match(changes([slot], []), /Bỏ ca/);
+assert.ok(limitText("🙂".repeat(1500)).length <= 2000);
+assert.match(plan(data, defaults, now).reply("lịch học"), /Ca tối/);
+assert.match(plan(data, defaults, now).reply("bài tập"), /example.test/);
+const server = load("src/lib/zalo/server.ts", {
+  "@/lib/supabaseAdmin": {},
+  "./logic": logic,
+});
+assert.ok(!server.secret("wrong", "long-password"));
+assert.ok(server.secret("long-password", "long-password"));
+assert.ok(!server.secret(null, undefined));
+process.env.VERCEL_ENV = "preview";
+process.env.ZALO_LIVE = "true";
+process.env.ZALO_BOT_TOKEN = "dummy";
+assert.equal(server.live(), false);
+(async () => {
+  await assert.rejects(server.bot("sendMessage", {}));
+  global.fetch = async () =>
+    new Response(JSON.stringify({ ok: false, error_code: 429 }));
+  assert.equal((await server.bot("getMe")).code, 429);
+  global.fetch = async () => {
+    throw Error("timeout");
+  };
+  assert.equal((await server.bot("getMe")).code, -1);
+  // No external network: inject a fake Supabase client and stub the Bot API.
+  process.env.VERCEL_ENV = "production";
+  process.env.ZALO_WEBHOOK_SECRET = "local-secret";
+  const link = { id: "l", state: "approved", student_id: "s", chat_id: "c" };
+  const job = {
+    id: "j",
+    link_id: "l",
+    kind: "reply",
+    payload: { cmd: "/baitap" },
+    attempts: 1,
+  };
+  const settings = { enabled: true, settings: defaults };
+  let writes = 0,
+    last,
+    requests = 0;
+  const fake = {
+    rpc(method) {
+      if (method === "zalo_receive") writes++;
+      return Promise.resolve({ data: method === "zalo_claim" ? [job] : data });
+    },
+    from(table) {
+      return {
+        select() {
+          return this;
+        },
+        eq() {
+          return this;
+        },
+        single() {
+          return { data: settings };
+        },
+        maybeSingle() {
+          return { data: link };
+        },
+        update(patch) {
+          if (table === "zalo_jobs") last = patch;
+          else Object.assign(settings, patch);
+          return this;
+        },
+      };
+    },
+  };
+  const srv = load("src/lib/zalo/server.ts", {
+    "@/lib/supabaseAdmin": { createSupabaseAdmin: () => fake },
+    "./logic": logic,
+  });
+  const hook = load("src/app/api/zalo/webhook/route.ts", {
+    "@/lib/zalo/server": srv,
+    "next/server": { after: () => {} },
+  });
+  const request = (chat_type) =>
+    new Request("https://example.test/api/zalo/webhook", {
+      method: "POST",
+      headers: { "X-Bot-Api-Secret-Token": "local-secret" },
+      body: JSON.stringify({
+        event_name: "message.text.received",
+        message: {
+          message_id: "xyz",
+          text: "/start",
+          chat: { id: "c", chat_type },
+          from: { is_bot: false, display_name: "An" },
+        },
+      }),
+    });
+  await hook.POST(request("GROUP"));
+  assert.equal(writes, 0);
+  await hook.POST(request("PRIVATE"));
+  assert.equal(writes, 1);
+  for (const [code, state] of [
+    [0, "sent"],
+    [503, "retry"],
+    [422, "failed"],
+    [-1, "unknown"],
+    [429, "failed"],
+  ]) {
+    global.fetch = async (url, options) => {
+      requests++;
+      assert.equal(JSON.parse(options.body).chat_id, "c");
+      if (code === -1) throw Error("timeout");
+      return Response.json({ ok: !code, error_code: code });
+    };
+    await srv.drain(1);
+    assert.equal(last.state, state);
+  }
+  assert.ok(settings.blocked_until);
+  job.kind = "manual";
+  job.payload = { text: "hello" };
+  link.opted_out = true;
+  await srv.drain(1);
+  assert.equal(last.state, "skipped");
+  link.state = "revoked";
+  job.kind = "reply";
+  await srv.drain(1);
+  assert.equal(last.state, "skipped");
+  assert.equal(requests, 5);
+  console.log("PASS Zalo rules, webhook, delivery and retries");
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

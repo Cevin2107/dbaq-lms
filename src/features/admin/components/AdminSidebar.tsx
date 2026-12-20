@@ -17,7 +17,7 @@ const groups: { title: string; items: (typeof adminSections)[AdminSection][] }[]
     adminSections.registration, adminSections.schedule,
   ] },
   { title: "Hệ thống", items: [
-    adminSections.settings,
+    adminSections.zalo, adminSections.settings,
   ] },
 ];
 
@@ -26,7 +26,7 @@ const utilityStyle = "flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm f
 
 export function AdminSidebar() {
   const pathname = usePathname();
-  const { theme, toggleTheme } = useTheme();
+  const { toggleTheme } = useTheme();
   const drawer = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const isCurrent = (href: string) => pathname === href || pathname.startsWith(href + "/");
@@ -73,8 +73,8 @@ export function AdminSidebar() {
     return (
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 p-3 dark:border-white/10">
         <button type="button" onClick={toggleTheme} className={utilityStyle}
-          aria-label={theme === "dark" ? "Bật giao diện sáng" : "Bật giao diện tối"}>
-          {theme === "dark" ? <Sun className="size-[18px]" aria-hidden /> : <Moon className="size-[18px]" aria-hidden />}
+          aria-label="Đổi giao diện sáng hoặc tối">
+          <Sun className="hidden size-[18px] dark:block" aria-hidden /><Moon className="size-[18px] dark:hidden" aria-hidden />
         </button>
         <form action="/api/admin/logout" method="POST">
           <button type="submit" className={utilityStyle}><LogOut className="size-[18px]" aria-hidden /> Đăng xuất</button>
@@ -99,7 +99,7 @@ export function AdminSidebar() {
           <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls="admin-mobile-menu"
             onClick={() => { drawer.current?.showModal(); setOpen(true); }}
             className={cn("flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[10px] font-semibold",
-              isCurrent("/admin/settings") ? "text-[#0066cc] dark:text-blue-300" : "text-slate-600 dark:text-slate-400")}>
+              (isCurrent("/admin/settings") || isCurrent("/admin/zalo")) ? "text-[#0066cc] dark:text-blue-300" : "text-slate-600 dark:text-slate-400")}>
             <Menu className="size-[18px]" aria-hidden /> Thêm
           </button>
         </div>

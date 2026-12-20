@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { attachOwner } from "@/lib/zalo/owner";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSessionDurationSeconds } from "@/lib/sessionTime";
@@ -176,6 +178,7 @@ export async function POST(req: Request) {
     if (error?.code === "P0002") return NextResponse.json({ error: "Phiên làm bài không còn tồn tại." }, { status: 404 });
     if (error?.code === "P0003") return NextResponse.json({ error: "Phiên làm bài đã đóng." }, { status: 409 });
     if (error || !saved) throw error ?? new Error("Missing submission result");
+    after(() => attachOwner(saved.submissionId, submittedAt, finalStudentName));
     return NextResponse.json(saved);
   } catch (err) {
     console.error("Error submitting:", err);

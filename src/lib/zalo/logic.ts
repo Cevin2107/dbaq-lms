@@ -1,0 +1,176 @@
+export const labels = {
+  new: "Bài tập mới",
+  daily: "Tổng hợp bài tập",
+  deadline: "Nhắc hạn nộp",
+  weekly: "Lịch tuần tới",
+  changes: "Thay đổi lịch",
+  lesson: "Nhắc giờ học",
+  results: "Điểm đã công bố",
+};
+export const defaults = {
+  new: true,
+  daily: true,
+  deadline: true,
+  weekly: true,
+  changes: true,
+  lesson: true,
+  results: false,
+  empty: false,
+  dailyAt: "19:00",
+  weeklyDay: 7,
+  weeklyAt: "20:00",
+  hours: "24",
+  minutes: 60,
+};
+export type Settings = typeof defaults;
+export type Slot = { day: number; start: string; end: string; name: string };
+export type Work = {
+  id: string;
+  title: string;
+  subject: string;
+  done: boolean;
+  score: number | null;
+  due: string | null;
+};
+export type Snapshot = { name: string; slots: Slot[]; work: Work[] };
+export type Payload = Partial<Work> & {
+  cmd?: string;
+  text?: string;
+  before?: Slot[];
+  after?: Slot[];
+  state?: string;
+};
+const minute = 60000,
+  hour = minute * 60,
+  day = 24 * hour;
+const vn = (time: number) => new Date(time + 7 * hour).toISOString().slice(0, 10);
+const start = (date: string, time = "00:00") => Date.parse(date + "T" + time + ":00+07:00");
+const weekday = (time: number) => new Date(time + 7 * hour).getUTCDay() || 7;
+const dateLabel = (time: number) => vn(time).split("-").reverse().join("/");
+const slotText = (s: Slot) =>
+  (s.day === 8 ? "Chủ nhật" : "Thứ " + s.day) + " · " + s.start + "–" + s.end + " · " + s.name;
+const clock = (time: number) => new Date(time + 7 * hour).toISOString().slice(11, 16);
+const help =
+  "Chào em! Trợ lý ĐBAQ LMS hỗ trợ các lệnh sau\n/baitap · Bài chưa làm\n/deadline · Hạn nộp\n/lichhoc · Lịch học\n/diem · Kết quả\n/thongke · Tiến độ\n/profile · Tài khoản\n/stop · Tắt nhắc\n/resume · Bật nhắc";
+
+export function plan(s: Snapshot, cfg: Settings, now: number) {
+  const jobs: { kind: string; key: string; expires: string; text: string }[] = [];
+  const add = (kind: keyof typeof labels, key: string, end: number, text: string) => {
+    if (cfg[kind] && now < end)
+      jobs.push({ kind, key: kind + ":" + key, expires: new Date(end).toISOString(), text });
+  };
+  const today = vn(now),
+    midnight = start(today),
+    wd = weekday(now);
+  const open = s.work.filter((w) => !w.done);
+  const workLine = (w: Work) => {
+    const link = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") + "/assignments/" + w.id + "/start";
+    const due = w.due ? Date.parse(w.due) : 0;
+    const tag = !due
+      ? "Chưa đặt hạn"
+      : (due <= now
+          ? "🔴 Quá hạn"
+          : vn(due) === today
+            ? "🟠 Hôm nay"
+            : due - now <= 48 * hour
+              ? "🟡 Sắp hạn"
+              : "🟢 Còn hạn") +
+        " · " +
+        clock(due) +
+        " " +
+        dateLabel(due);
+    return w.title + " (" + w.subject + ")\n" + tag + "\n" + link;
+  };
+  const list = (items: Work[]) => items.map(workLine).join("\n\n") || "Em không còn bài cần làm.";
+  const daily = start(today, cfg.dailyAt);
+  const summary = "📚 BÀI TẬP CỦA EM\nChào " + s.name + "! Em còn " + open.length + " bài.\n" + list(open);
+  if (now >= daily && (open.length || cfg.empty))
+    add("daily", today, Math.min(daily + 3 * hour, midnight + day), summary);
+  for (const w of open) {
+    add("new", w.id, now + day, "📚 BÀI MỚI\nChào " + s.name + "! Thầy vừa giao bài\n" + workLine(w));
+    if (!w.due) continue;
+    const due = Date.parse(w.due);
+    for (const h of cfg.hours
+      .split(",")
+      .map(Number)
+      .sort((a, b) => a - b)) {
+      const at = due - h * hour;
+      if (now < at) continue;
+      if (!cfg.daily || Math.abs(at - daily) > 30 * minute || due <= daily)
+        add("deadline", w.id + ":" + due + ":" + h, Math.min(due, at + hour), "⏰ NHẮC HẠN NỘP\n" + workLine(w));
+      break;
+    }
+  }
+  const scores = s.work.filter((w) => w.score != null);
+  const scoreLine = (w: Work) => w.title + " · " + w.score + "/10";
+  for (const w of scores) add("results", w.id, now + day, "KẾT QUẢ HỌC TẬP\n" + scoreLine(w));
+  const slots = s.slots
+    .map((slot) => {
+      let at = start(today, slot.start) + (slot.day - 1 - wd) * day;
+      if (at <= now) at += 7 * day;
+      if (at - now <= cfg.minutes * minute)
+        add("lesson", String(at), at, "⏰ SẮP ĐẾN GIỜ HỌC\n" + dateLabel(at) + " · " + slotText(slot));
+      return { at, slot };
+    })
+    .sort((a, b) => a.at - b.at);
+  let weekAt = start(today, cfg.weeklyAt) - ((wd - cfg.weeklyDay + 7) % 7) * day;
+  if (weekAt > now) weekAt -= 7 * day;
+  const monday = start(vn(weekAt)) + (8 - cfg.weeklyDay) * day;
+  if (now >= weekAt && now < weekAt + 6 * hour && s.slots.length)
+    add(
+      "weekly",
+      vn(monday),
+      weekAt + 6 * hour,
+      "📅 " +
+        dateLabel(monday) +
+        " – " +
+        dateLabel(monday + 6 * day) +
+        " · " +
+        s.slots.length +
+        " buổi\n" +
+        s.slots.map((x) => dateLabel(monday + (x.day - 2) * day) + " · " + slotText(x)).join("\n"),
+    );
+  const commands: Record<string, string> = {
+    baitap: summary,
+    deadline: "⏰ HẠN NỘP\n" + list(open.filter((w) => w.due && Date.parse(w.due) <= now + 7 * day)),
+    lichhoc:
+      "📅 LỊCH HỌC 7 NGÀY TỚI\n" +
+      (slots.map((x) => dateLabel(x.at) + " · " + slotText(x.slot)).join("\n") || "Chưa có ca đăng ký."),
+    diem: "KẾT QUẢ ĐÃ CÔNG BỐ\n" + (scores.map(scoreLine).join("\n") || "Chưa có điểm đã xác minh."),
+    thongke: "Em đã hoàn thành " + (s.work.length - open.length) + "/" + s.work.length + " bài được giao.",
+    profile: "Tài khoản đã liên kết · " + s.name,
+    stop: "Đã tắt thông báo tự động.",
+    resume: "Đã ghi nhận yêu cầu bật lại thông báo.",
+  };
+  return {
+    jobs,
+    reply: (cmd: string) => {
+      const key = cmd
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f\s/]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/^hannop$/, "deadline");
+      return Object.hasOwn(commands, key) ? commands[key] : help;
+    },
+  };
+}
+export function changes(before: Slot[], after: Slot[]) {
+  const old = before.map(slotText),
+    current = after.map(slotText);
+  const removed = old.filter((x) => !current.includes(x)),
+    added = current.filter((x) => !old.includes(x));
+  return removed.length || added.length
+    ? ["📅 LỊCH HỌC THAY ĐỔI", ...removed.map((x) => "Bỏ ca · " + x), ...added.map((x) => "Thêm ca · " + x)].join(
+        "\n",
+      )
+    : null;
+}
+export function limitText(text: string) {
+  if (text.length <= 2000) return text;
+  return (
+    text
+      .slice(0, 1940)
+      .replace(/\n[^\n]*$/, "")
+      .replace(/[\uD800-\uDBFF]$/, "") + "\n… Xem thêm trên ĐBAQ LMS."
+  );
+}

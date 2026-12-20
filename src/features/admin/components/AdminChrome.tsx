@@ -13,6 +13,7 @@ const sections = [
   { href: "/admin/stats", title: "Kết quả học sinh" },
   { href: "/admin/teaching-schedule", title: "Đăng ký lịch học" },
   { href: "/admin/schedule", title: "Lịch dạy và học phí" },
+  { href: "/admin/zalo", title: "Zalo Bot" },
   { href: "/admin/settings", title: "Cài đặt" },
 ];
 const gutters = "mx-auto w-full max-w-[1440px] px-4 sm:px-6 md:px-8";
