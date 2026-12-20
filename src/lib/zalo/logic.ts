@@ -11,6 +11,7 @@ export type NotificationPreferences = Partial<Record<keyof typeof labels | "empt
 export const reminderLabels = {
   homework: "Bài còn chưa nộp",
   week: "Ca học còn lại tuần này",
+  nextWeek: "Lịch học tuần tới",
   deadline: "Hạn nộp sắp tới",
 };
 export type Reminder = keyof typeof reminderLabels;
@@ -66,6 +67,18 @@ const weekday = (time: number) => new Date(time + 7 * hour).getUTCDay() || 7;
 const dateLabel = (time: number) => vn(time).split("-").reverse().join("/");
 const slotText = (s: Slot) =>
   (s.day === 8 ? "Chủ nhật" : "Thứ " + s.day) + " · " + s.start + "–" + s.end + " · " + s.name;
+export function weekSchedule(slots: Slot[], date: number, nextWeek: boolean) {
+  const monday = start(vn(date)) + (1 - weekday(date) + (nextWeek ? 7 : 0)) * day;
+  const heading = nextWeek ? "LỊCH HỌC TUẦN TỚI" : "LỊCH HỌC HIỆN TẠI CỦA EM";
+  const rows = [...slots].sort((a, b) => a.day - b.day || a.start.localeCompare(b.start))
+    .map((slot) => dateLabel(monday + (slot.day - 2) * day) + " · " + slotText(slot));
+  return [
+    "📅 " + heading,
+    dateLabel(monday) + " – " + dateLabel(monday + 6 * day),
+    "",
+    ...(rows.length ? rows : ["Mình chưa thấy em có ca học nào trong tuần này.", "Em đăng ký lịch ở đây nhé", "https://dbaq-lms.vercel.app/register-schedule"]),
+  ].join("\n");
+}
 const clock = (time: number) => new Date(time + 7 * hour).toISOString().slice(11, 16);
 const help =
   "Chào em! Mình là trợ lý ĐBAQ LMS. Em nhắn một trong các lệnh dưới đây để mình hỗ trợ nhé!\n/baitap · Bài chưa làm\n/lichhoc · Lịch học\n/diem · Kết quả\n/thongke · Tiến độ\n/profile · Tài khoản";
@@ -172,6 +185,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
   const upcomingWork = open.filter((w) => w.due && Date.parse(w.due) > now && Date.parse(w.due) <= now + 7 * day);
   const reminders: Record<Reminder, string | null> = {
     homework: open.length ? summary : null,
+    nextWeek: weekSchedule(s.slots, now, true),
     week: remainingWeek.length
       ? "📅 CÁC CA CÒN LẠI TUẦN NÀY\n" +
         remainingWeek.map(({ at, slot }) => dateLabel(at) + " · " + slotText(slot)).join("\n")

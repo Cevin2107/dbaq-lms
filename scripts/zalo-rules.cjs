@@ -98,6 +98,9 @@ assert.match(longList, /1️⃣1️⃣ U0/);
 assert.doesNotMatch(longList, /D10|U10/);
 assert.match(longList, /Em xem thêm tại https:\/\/dbaq-lms\.vercel\.app\/$/);
 assert.ok(longList.length <= 2000);
+assert.match(plan(data, defaults, now).reminders.nextWeek, /21\/12\/2026 – 27\/12\/2026/);
+assert.match(plan(data, defaults, now).reminders.nextWeek, /27\/12\/2026 · Chủ nhật/);
+assert.match(logic.weekSchedule([slot], now + 2 * 3600000, false), /20\/12\/2026 · Chủ nhật/);
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,

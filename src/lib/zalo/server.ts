@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { changes, defaults, labels, limitText, plan, studentSettings, type Payload, type Settings, type Snapshot } from "./logic";
+import { changes, defaults, labels, limitText, plan, studentSettings, weekSchedule, type Payload, type Settings, type Snapshot } from "./logic";
 
 export const db = createSupabaseAdmin;
 export function secret(actual: string | null, expected?: string) {
@@ -88,6 +88,10 @@ async function render(job: Job, cfg: Settings) {
   if (kind === "manual") return { chat, text: p.text };
   if (kind === "reminder" && p.template) return { chat, text: current.reminders[p.template] };
   if (!Object.hasOwn(labels, kind) || !cfg[kind as keyof typeof labels]) return;
+  if (kind === "changes_week") {
+    if (!cfg.changes || JSON.stringify(p.after) !== JSON.stringify(s.slots)) return;
+    return { chat, text: weekSchedule(s.slots, Date.now(), false) };
+  }
   if (kind === "changes") {
     if (JSON.stringify(p.after) !== JSON.stringify(s.slots)) return;
     return { chat, text: changes(p.before || [], s.slots) };

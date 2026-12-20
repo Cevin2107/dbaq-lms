@@ -66,6 +66,7 @@ const kinds: Record<string, string> = {
   manual: "Thủ công",
   test: "Tin thử cũ",
   reminder: "Nhắc theo yêu cầu",
+  changes_week: "Lịch tuần này sau thay đổi",
   reply: "Trả lời",
   public: "Đăng ký",
   decision: "Duyệt liên kết",
