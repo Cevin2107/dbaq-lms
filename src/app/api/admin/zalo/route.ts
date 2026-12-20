@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { checkAdminAuth } from "@/lib/adminAuth";
-import { bot, config, db, drain, live, run, snapshot, webhookUrl } from "@/lib/zalo/server";
+import { bot, config, db, drain, live, resendContent, run, snapshot, webhookUrl } from "@/lib/zalo/server";
 import { defaults, labels, limitText, plan, reminderLabels, type Reminder } from "@/lib/zalo/logic";
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -163,6 +163,22 @@ export async function POST(req: Request) {
       }));
       if (!jobs.length) return fail("Không có nội dung phù hợp để gửi.");
       await run(db().from("zalo_jobs").upsert(jobs, { onConflict: "dedup", ignoreDuplicates: true }));
+    } else if (action === "preview-resend" || action === "resend") {
+      const c = await config();
+      if (typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id))
+        return fail("Tin nhắn không hợp lệ.");
+      const preview = action === "preview-resend";
+      if (!preview && (!live() || !c.enabled || typeof body.batch !== "string" || !/^[a-f0-9-]{36}$/.test(body.batch)))
+        return fail("Đang tắt gửi hoặc phiên soạn tin không hợp lệ.");
+      const message = await resendContent(body.id, c.settings);
+      if (!message?.text) return fail("Không có nội dung phù hợp để gửi lại hoặc liên kết đã tạm dừng.");
+      if (preview) return Response.json({ text: message.text });
+      await run(db().from("zalo_jobs").upsert({
+        link_id: message.linkId,
+        kind: "resend",
+        payload: { sourceJob: message.sourceJob },
+        dedup: "resend:" + body.batch + ":" + message.sourceJob,
+      }, { onConflict: "dedup", ignoreDuplicates: true }));
     } else if (action === "retry") {
       const row = await run(
         db()
@@ -179,7 +195,7 @@ export async function POST(req: Request) {
     } else return fail("Thao tác không hợp lệ");
     after(() => drain());
     return Response.json({
-      message: ["manual", "reminder"].includes(action) ? "Đã xếp hàng. Xem kết quả trong Lịch sử." : "Đã cập nhật.",
+      message: ["manual", "reminder", "resend"].includes(action) ? "Đã xếp hàng. Xem kết quả trong Lịch sử." : "Đã cập nhật.",
     });
   } catch {
     return fail("Thao tác chưa hoàn tất. Hãy tải lại để kiểm tra.", 500);

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { changes, defaults, extensionMessage, labels, limitText, plan, studentSettings, weekSchedule, type Payload, type Settings, type Snapshot } from "./logic";
+import { changes, defaults, extensionMessage, labels, limitText, plan, studentSettings, weeklyProgress, weekSchedule, type Payload, type Settings, type Snapshot } from "./logic";
 
 export const db = createSupabaseAdmin;
 export function secret(actual: string | null, expected?: string) {
@@ -63,8 +63,89 @@ type Job = {
   chat_id: string;
   attempts: number;
 };
+export async function resendContent(id: string, cfg: Settings) {
+  const columns = "id,link_id,chat_id,kind,payload";
+  const find = (key: string) => run(db().from("zalo_jobs").select(columns)
+    .eq("id", key).eq("state", "sent").maybeSingle());
+  const previous = await find(id);
+  const original = previous?.kind === "resend" && previous.payload?.sourceJob
+    ? await find(previous.payload.sourceJob) : previous;
+  if (!original || (!original.link_id && !original.chat_id)) return;
+  const activeLinks = db().from("zalo_links").select("id,student_id,chat_id")
+    .eq("state", "approved").eq("paused", false).eq("opted_out", false);
+  const link = await run((original.link_id
+    ? activeLinks.eq("id", original.link_id)
+    : activeLinks.eq("chat_id", original.chat_id)).maybeSingle());
+  if (!link) return;
+  const student = await snapshot(link.student_id);
+  if (!student) return;
+  const now = Date.now();
+  const current = plan(student, cfg, now);
+  const payload: Payload = original.payload ?? {};
+  const work = student.work.find((item) => item.id === payload.id);
+  let text: string | null | undefined;
+  switch (original.kind) {
+    case "manual":
+    case "test":
+      text = payload.text;
+      break;
+    case "public":
+      text = current.reply("/help");
+      break;
+    case "reply":
+      text = current.reply(payload.cmd ?? "");
+      break;
+    case "reminder":
+      text = payload.template && current.reminders[payload.template];
+      break;
+    case "daily":
+      text = current.reminders.homework;
+      break;
+    case "deadline":
+      text = current.reminders.deadline;
+      break;
+    case "weekly":
+      text = current.reminders.nextWeek;
+      break;
+    case "changes":
+    case "changes_week":
+    case "lesson":
+      text = weekSchedule(student.slots, now, false);
+      break;
+    case "progress":
+      text = student.work.some((item) => item.recentSubmissions) ? weeklyProgress(student, now) : null;
+      break;
+    case "new":
+    case "results":
+      if (work) {
+        const originalKind = original.kind;
+        text = plan({ ...student, work: [work] }, { ...cfg, new: true, results: true }, now)
+          .jobs.find((job) => job.kind === originalKind)?.text;
+      }
+      break;
+    case "overdue":
+      if (work) {
+        text = plan({ ...student, work: [work] }, { ...cfg, overdue: true }, now)
+          .jobs.find((job) => job.kind === "overdue")?.text;
+      }
+      break;
+    case "extension":
+      if (work) text = extensionMessage(work, now);
+      break;
+    case "decision":
+      text = "Tài khoản Zalo của em đã liên kết với ĐBAQ LMS. Em nhắn /help để mình hướng dẫn nhé!";
+      break;
+  }
+  return { sourceJob: original.id, linkId: link.id, chat: link.chat_id, text: text ? limitText(text) : null };
+}
+
 async function render(job: Job, cfg: Settings) {
   const { kind, payload: p } = job;
+  if (kind === "resend" && p.sourceJob) {
+    const message = await resendContent(p.sourceJob, cfg);
+    if (message?.linkId === job.link_id) return message;
+    return;
+  }
   if (kind === "public") return { chat: job.chat_id, text: p.text };
   const link = await run(db().from("zalo_links").select("*").eq("id", job.link_id).maybeSingle());
   if (!link) return;
@@ -87,11 +168,11 @@ async function render(job: Job, cfg: Settings) {
   if (kind === "reply") return { chat, text: current.reply(p.cmd || "") };
   if (kind === "manual") return { chat, text: p.text };
   if (kind === "reminder" && p.template) return { chat, text: current.reminders[p.template] };
-  if (!Object.hasOwn(labels, kind) || !cfg[kind as keyof typeof labels]) return;
   if (kind === "changes_week") {
     if (!cfg.changes || JSON.stringify(p.after) !== JSON.stringify(s.slots)) return;
     return { chat, text: weekSchedule(s.slots, Date.now(), false) };
   }
+  if (!Object.hasOwn(labels, kind) || !cfg[kind as keyof typeof labels]) return;
   if (kind === "changes") {
     if (JSON.stringify(p.after) !== JSON.stringify(s.slots)) return;
     return { chat, text: changes(p.before || [], s.slots) };

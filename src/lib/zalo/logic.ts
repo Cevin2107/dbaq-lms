@@ -54,11 +54,13 @@ export type Work = {
   done: boolean;
   score: number | null;
   due: string | null;
+  recentSubmissions?: { at: string; score: number | null }[];
 };
 export type Snapshot = { name: string; slots: Slot[]; work: Work[] };
 export type Payload = Partial<Work> & {
   cmd?: string;
   template?: Reminder;
+  sourceJob?: string;
   text?: string;
   before?: Slot[];
   after?: Slot[];
@@ -110,6 +112,34 @@ export function extensionMessage(work: Work, now: number) {
     "",
     "👉 Mở bài tập",
     root + "/assignments/" + work.id + "/start",
+  ].join("\n");
+}
+
+export function weeklyProgress(student: Snapshot, now: number, end?: number) {
+  const monday = start(vn(now)) + (1 - weekday(now)) * day;
+  const from = end === undefined ? monday : end - 7 * day;
+  const until = end ?? monday + 7 * day;
+  const completed = student.work.flatMap((work) => {
+    const latest = work.recentSubmissions?.filter(({ at }) => {
+      const time = Date.parse(at);
+      return time >= from && time < until && time <= now;
+    }).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+    return latest ? [latest] : [];
+  });
+  const scores = completed.flatMap(({ score }) => typeof score === "number" ? [score] : []);
+  const average = scores.length ? scores.reduce((total, score) => total + score, 0) / scores.length : null;
+  return [
+    "📊 TỔNG KẾT TIẾN ĐỘ TUẦN",
+    dateLabel(from) + " – " + dateLabel(until - day),
+    "",
+    "Chào " + student.name + "! Tuần này em đã làm " + completed.length + " bài tập.",
+    average === null ? "Tuần này mình chưa có điểm đã công bố để tính trung bình."
+      : "⭐ Điểm trung bình: " + average.toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + "/10 (" + scores.length + " bài có điểm)",
+    "",
+    average === null ? "Tuần tới mình cùng giữ nhịp luyện tập nhé!"
+      : average >= 8 ? "Em làm tốt lắm! Tuần tới mình phát huy nhé."
+      : average >= 5 ? "Tuần tới mình luyện thêm phần còn vướng để nắm bài chắc hơn nhé!"
+      : "Tuần tới mình cố gắng thêm nhé. Em có thể xem lại bài đã làm và hỏi gia sư phần chưa hiểu.",
   ].join("\n");
 }
 
@@ -221,20 +251,8 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
         " buổi\n" +
         s.slots.map((x) => dateLabel(monday + (x.day - 2) * day) + " · " + slotText(x)).join("\n"),
     );
-  if (now < weekAt + 6 * hour && s.work.length) {
-    const completed = s.work.filter((work) => work.done).length;
-    const period = dateLabel(monday - 7 * day) + " – " + dateLabel(monday - day);
-    add("progress", vn(monday), weekAt + 6 * hour, [
-      "📊 TỔNG KẾT TIẾN ĐỘ TUẦN",
-      period,
-      "",
-      "Chào " + s.name + "! Đây là tiến độ hiện tại của em trên LMS:",
-      "• Đã hoàn thành " + completed + "/" + s.work.length + " bài được giao",
-      "• Còn " + open.length + " bài chưa nộp vẫn có thể làm",
-      "",
-      "Em xem bài và tiến độ của mình tại https://dbaq-lms.vercel.app/ nhé!",
-    ].join("\n"));
-  }
+  if (now < weekAt + 6 * hour && s.work.some((work) => Array.isArray(work.recentSubmissions)))
+    add("progress", vn(monday), weekAt + 6 * hour, weeklyProgress(s, now, monday));
   const commands: Record<string, string> = {
     baitap: summary,
     lichhoc:

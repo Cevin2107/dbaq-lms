@@ -66,6 +66,7 @@ const kinds: Record<string, string> = {
   manual: "Thủ công",
   test: "Tin thử cũ",
   reminder: "Nhắc theo yêu cầu",
+  resend: "Gửi lại",
   changes_week: "Lịch tuần này sau thay đổi",
   reply: "Trả lời",
   public: "Đăng ký",
@@ -79,6 +80,27 @@ const date = (v: string) =>
   v ? new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "Chưa ghi nhận";
 const name = (l?: LinkRow) => l?.student_profiles?.full_name || "Khách";
 const url = "/api/admin/zalo";
+
+function ZaloActionDialog({ title, onClose, children }: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  return (
+    <dialog ref={dialog} aria-labelledby="zalo-action-title"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-[2rem] border border-white/80 bg-white p-5 text-slate-900 shadow-2xl backdrop:bg-slate-950/45 backdrop:backdrop-blur-sm dark:border-white/10 dark:bg-[#1d1d1f] dark:text-slate-100 sm:p-6">
+      <h2 id="zalo-action-title" className="mb-4 text-xl font-semibold tracking-tight">{title}</h2>
+      {children}
+    </dialog>
+  );
+}
 
 export default function ZaloAdmin() {
   const [data, setData] = useState<Data>();
@@ -97,6 +119,9 @@ export default function ZaloAdmin() {
   const [recipient, setRecipient] = useState("");
   const [draft, setDraft] = useState<Data["c"]>();
   const [connection, setConnection] = useState("");
+  const [confirmation, setConfirmation] = useState<{ text: string; proceed: () => void }>();
+  const [resendError, setResendError] = useState("");
+  const [resendPreview, setResendPreview] = useState<{ id: string; text: string; batch: string }>();
   const refresh = useCallback(async () => {
     const r = await fetch(url, { cache: "no-store" });
     const result = await r.json();
@@ -111,9 +136,14 @@ export default function ZaloAdmin() {
     });
   }, [refresh, addToast]);
   async function act(action: string, body: Record<string, unknown> = {}, confirmText?: string) {
-    if (actionInProgress.current || (confirmText && !window.confirm(confirmText))) return;
+    if (actionInProgress.current) return;
+    if (confirmText) {
+      setConfirmation({ text: confirmText, proceed: () => { void act(action, body); } });
+      return;
+    }
     actionInProgress.current = true;
     setBusy(true);
+    if (action === "preview-resend" || action === "resend") setResendError("");
     let saved = false;
     try {
       if (action !== "reload") {
@@ -124,6 +154,11 @@ export default function ZaloAdmin() {
         });
         const result = await r.json();
         if (!r.ok) throw Error(result.error);
+        if (action === "preview-resend") {
+          setResendPreview({ id: String(body.id), text: result.text, batch: crypto.randomUUID() });
+          return;
+        }
+        if (action === "resend") setResendPreview(undefined);
         if (action === "preview-reminder") {
           setPreviews(result.messages);
           setBatch(crypto.randomUUID());
@@ -149,6 +184,7 @@ export default function ZaloAdmin() {
       await refresh();
       if (action === "reload") addToast({ variant: "success", title: "Đã làm mới dữ liệu Zalo Bot" });
     } catch (e) {
+      if (action === "resend" && !saved) setResendError(e instanceof Error ? e.message : "Không gửi lại được tin.");
       addToast({
         variant: saved ? "warning" : "error",
         title: saved ? "Đã ghi nhận thao tác, chưa tải được dữ liệu mới" : "Không hoàn tất thao tác",
@@ -160,7 +196,13 @@ export default function ZaloAdmin() {
     }
   }
   function change(i: number) {
-    if (draft && tab === 2 && i !== 2 && !window.confirm("Bỏ thay đổi chưa lưu?")) return;
+    if (draft && tab === 2 && i !== 2) {
+      setConfirmation({ text: "Bỏ thay đổi thông báo chưa lưu?", proceed: () => switchTab(i) });
+      return;
+    }
+    switchTab(i);
+  }
+  function switchTab(i: number) {
     if (i !== 2) setDraft(undefined);
     setTab(i);
     setSearch("");
@@ -680,6 +722,12 @@ export default function ZaloAdmin() {
                 ) : (
                   <p className="text-xs text-slate-600 dark:text-slate-300">Không lưu nội dung của tin cũ này.</p>
                 ))}
+                {job.state === "sent" && (
+                  <Button variant="outline" disabled={busy}
+                    onClick={() => act("preview-resend", { id: job.id })}>
+                    Gửi lại
+                  </Button>
+                )}
                 {job.state === "retry" && Date.parse(job.expires) > Date.now() && (
                   <Button variant="outline" onClick={() => act("retry", { id: job.id }, "Thử gửi lại tin này?")}>
                     Thử lại
@@ -689,6 +737,34 @@ export default function ZaloAdmin() {
             ))}
           </ul>
         </section>
+      )}
+      {confirmation && (
+        <ZaloActionDialog title="Xác nhận thao tác" onClose={() => setConfirmation(undefined)}>
+          <p className="text-sm text-slate-600 dark:text-slate-300">{confirmation.text}</p>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button variant="outline" autoFocus onClick={() => setConfirmation(undefined)}>Hủy</Button>
+            <Button variant="brand" onClick={() => {
+              setConfirmation(undefined);
+              confirmation.proceed();
+            }}>Xác nhận</Button>
+          </div>
+        </ZaloActionDialog>
+      )}
+      {resendPreview && (
+        <ZaloActionDialog title="Xem trước tin gửi lại" onClose={() => { if (!busy) setResendPreview(undefined); }}>
+          <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
+            Người nhận: {name(links.find((link) => link.id === jobs.find((job) => job.id === resendPreview.id)?.link_id))}
+          </p>
+          <p className="whitespace-pre-wrap break-words rounded-2xl bg-blue-50 p-4 text-sm dark:bg-blue-950">
+            {resendPreview.text}
+          </p>
+          {resendError && <p role="alert" className="mt-3 text-sm text-rose-700 dark:text-rose-300">{resendError}</p>}
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button variant="outline" disabled={busy} onClick={() => setResendPreview(undefined)}>Hủy</Button>
+            <Button variant="brand" loading={busy} disabled={!canSend}
+              onClick={() => act("resend", { id: resendPreview.id, batch: resendPreview.batch })}>Gửi tin</Button>
+          </div>
+        </ZaloActionDialog>
       )}
     </div>
   );

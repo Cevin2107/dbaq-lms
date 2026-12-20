@@ -102,10 +102,21 @@ assert.match(plan(data, defaults, now).reminders.nextWeek, /21\/12\/2026 – 27\
 assert.match(plan(data, defaults, now).reminders.nextWeek, /27\/12\/2026 · Chủ nhật/);
 assert.match(logic.weekSchedule([slot], now + 2 * 3600000, false), /20\/12\/2026 · Chủ nhật/);
 assert.ok(!kinds(now + 3600000).includes("progress"));
-const progress = plan(mixed, { ...defaults, progress: true }, now + 3600000).jobs.find((job) => job.kind === "progress");
-assert.match(progress.text, /1\/4/);
-assert.match(progress.text, /Còn 2 bài/);
-assert.ok(!plan(data, logic.studentSettings({ ...defaults, progress: true }, { progress: false }), now + 3600000)
+const withSubmissions = { ...mixed, work: [
+  { ...work, recentSubmissions: [
+    { at: "2026-12-19T03:00:00Z", score: 10 },
+    { at: "2026-12-20T03:00:00Z", score: 9 },
+  ] },
+  { ...work, id: "scored", recentSubmissions: [{ at: "2026-12-18T03:00:00Z", score: 8 }] },
+  { ...work, id: "unscored", recentSubmissions: [{ at: "2026-12-19T03:00:00Z", score: null }] },
+  { ...work, id: "last-week", recentSubmissions: [{ at: "2026-12-13T03:00:00Z", score: 1 }] },
+] };
+const progress = plan(withSubmissions, { ...defaults, progress: true }, now + 3600000).jobs.find((job) => job.kind === "progress");
+assert.match(progress.text, /đã làm 3 bài/);
+assert.match(progress.text, /8,5\/10 \(2 bài có điểm\)/);
+assert.match(progress.text, /phát huy/);
+assert.match(logic.weeklyProgress({ ...data, work: [{ ...work, recentSubmissions: [{ at: new Date(now).toISOString(), score: 4 }] }] }, now), /cố gắng/);
+assert.ok(!plan(withSubmissions, logic.studentSettings({ ...defaults, progress: true }, { progress: false }), now + 3600000)
   .jobs.some((job) => job.kind === "progress"));
 assert.ok(!kinds(now + 3600000, { progress: true }, { ...data, work: [] }).includes("progress"));
 assert.match(longList, /🔷 CÓ HẠN NỘP[\s\S]*🔷 KHÔNG CÓ HẠN NỘP/);
