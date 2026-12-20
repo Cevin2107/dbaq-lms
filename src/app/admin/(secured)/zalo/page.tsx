@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Activity, ArrowUpRight, Bell, CircleAlert, History, LayoutDashboard, Link2, Send, Settings2 } from "lucide-react";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { Button } from "@/components/ui/Button";
 import { PanelLoading } from "@/components/ui/PanelLoading";
@@ -43,7 +44,8 @@ type Data = {
     blocked_until: string;
   };
 };
-const tabs = ["Tổng quan", "Liên kết", "Thông báo", "Gửi tin", "Lịch sử"];
+const tabs = ["Tổng quan", "Liên kết", "Thông báo", "Gửi tin", "Lịch sử", "Cài đặt"];
+const tabIcons = [LayoutDashboard, Link2, Bell, Send, History, Settings2];
 const status: Record<string, string> = {
   pending: "Chờ duyệt",
   approved: "Đã liên kết",
@@ -208,19 +210,22 @@ export default function ZaloAdmin() {
   return (
     <div className={adminPageStyle + " text-sm text-slate-900 dark:text-slate-100"}>
       {header}
-      <nav className="flex flex-wrap gap-2">
-        {tabs.map((t, i) => (
-          <Button
-            key={t}
-            variant={tab === i ? "brand" : "outline"}
-            onClick={() => {
-              change(i);
-              setMessage("");
-            }}
-          >
-            {t}
-          </Button>
-        ))}
+      <nav aria-label="Quản lý Zalo Bot"
+        className="flex gap-1 overflow-x-auto rounded-[1.5rem] border border-slate-200/70 bg-white/75 p-1.5 backdrop-blur-xl dark:border-white/10 dark:bg-white/5 sm:w-fit">
+        {tabs.map((label, index) => {
+          const Icon = tabIcons[index];
+          return (
+            <button key={label} type="button" aria-pressed={tab === index}
+              className={"flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-[1.1rem] px-3 font-medium transition-colors sm:px-4 " +
+                (tab === index
+                  ? "bg-[#0066cc] text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10")}
+              onClick={() => { change(index); setMessage(""); }}>
+              <Icon size={16} aria-hidden="true" />
+              {label}
+            </button>
+          );
+        })}
       </nav>
       {message && (
         <p role="status" className="rounded-2xl bg-blue-50 p-4 dark:bg-blue-950">
@@ -234,37 +239,47 @@ export default function ZaloAdmin() {
       )}
       {tab === 0 && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {[
-              ["Đã liên kết", linked.length],
-              ["Chờ duyệt", links.filter((l) => l.state === "pending").length],
-              ["Đã gửi", counts[0]],
-              ["Thất bại", counts[1]],
-            ].map(([k, v]) => (
-              <div key={k} className={card}>
-                <p>{k}</p>
-                <strong className="text-2xl">{v}</strong>
+          <section className="overflow-hidden rounded-[2rem] border border-blue-100 bg-white dark:border-white/10 dark:bg-[#111827]">
+            <div className="flex flex-wrap items-center justify-between gap-4 bg-gradient-to-br from-blue-50 via-white to-sky-50 px-5 py-6 dark:from-blue-950 dark:via-[#111827] dark:to-slate-900 sm:px-7">
+              <div>
+                <span className={"inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold " +
+                  (canSend ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+                    : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+                  <Activity size={14} aria-hidden="true" />
+                  {canSend ? "Đang bật gửi tin" : "Đang tắt gửi tin"}
+                </span>
+                <h2 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">Điều phối tin nhắn</h2>
+                <p className="mt-1 text-slate-600 dark:text-slate-300">Theo dõi lượt gửi và xử lý yêu cầu liên kết.</p>
               </div>
-            ))}
-          </div>
-          <section className={card}>
-            <h2 className="text-lg font-bold">Bot và webhook</h2>
-            <p>{connection || (data.configured ? "Đã cấu hình token · Chưa kiểm tra" : "Chưa cấu hình token")}</p>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="brand" disabled={!data.configured || busy} onClick={() => act("check")}>
-                Kiểm tra kết nối
+              <Button variant="brand" onClick={() => change(3)}>
+                <Send size={16} aria-hidden="true" /> Soạn tin
               </Button>
-              <Button
-                variant="outline"
-                disabled={!data.live || busy}
-                onClick={() => act("register", { confirm: true }, "Thay webhook hiện tại bằng webhook của LMS?")}
-              >
-                Đăng ký webhook
-              </Button>
+            </div>
+            <div className="grid grid-cols-2 gap-px border-t border-slate-200/80 bg-slate-200/80 dark:border-white/10 dark:bg-white/10 lg:grid-cols-4">
+              {[
+                { label: "Đã liên kết", count: linked.length, icon: Link2, target: 1, filter: "approved" },
+                { label: "Chờ duyệt", count: links.filter((link) => link.state === "pending").length, icon: Bell, target: 1, filter: "pending" },
+                { label: "Đã gửi", count: counts[0], icon: Send, target: 4, filter: "sent" },
+                { label: "Gửi thất bại", count: counts[1], icon: CircleAlert, target: 4, filter: "failed" },
+              ].map(({ label, count, icon: Icon, target, filter: nextFilter }) => (
+                <button key={label} type="button"
+                  className="group bg-white p-4 text-left hover:bg-blue-50 dark:bg-[#111827] dark:hover:bg-blue-950 sm:p-5"
+                  onClick={() => { change(target); setFilter(nextFilter); }}>
+                  <div className="flex items-center justify-between text-blue-700 dark:text-blue-300">
+                    <Icon size={18} aria-hidden="true" />
+                    <ArrowUpRight size={16} aria-hidden="true" className="opacity-50 group-hover:opacity-100" />
+                  </div>
+                  <strong className="mt-2 block text-2xl tabular-nums">{count}</strong>
+                  <span className="text-slate-600 dark:text-slate-300">{label}</span>
+                </button>
+              ))}
             </div>
           </section>
           <section className={card}>
-            <h2 className="text-lg font-bold">Tự động hóa · Giờ Việt Nam</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold">Tự động hóa · Giờ Việt Nam</h2>
+              <Button variant="outline" onClick={() => { change(4); setFilter("queued"); }}>Xem hàng đợi</Button>
+            </div>
             <p>Lần chạy thành công gần nhất · {date(c.last_run)}</p>
             <p>
               {!next
@@ -284,6 +299,10 @@ export default function ZaloAdmin() {
       )}
       {tab === 1 && (
         <section className={card}>
+          <header className="space-y-1 border-b border-slate-200/80 pb-4 dark:border-white/10">
+            <h2 className="text-xl font-semibold tracking-tight">Liên kết học sinh</h2>
+            <p className="text-slate-600 dark:text-slate-300">Duyệt yêu cầu và quản lý thông báo theo từng học sinh.</p>
+          </header>
           {control}
           {!people.length && <p>Không có liên kết phù hợp.</p>}
           {people.map((l) => (
@@ -331,6 +350,10 @@ export default function ZaloAdmin() {
                   <>
                     <Button variant="outline" onClick={() => act(l.paused ? "resume" : "pause", { id: l.id })}>
                       {l.paused ? "Tiếp tục" : "Tạm dừng"}
+                    </Button>
+                    <Button variant="outline" disabled={l.paused || l.opted_out}
+                      onClick={() => { change(3); setIds([l.id]); }}>
+                      Soạn tin cho học sinh
                     </Button>
                     <Button
                       variant="destructive"
@@ -381,6 +404,10 @@ export default function ZaloAdmin() {
       )}
       {tab === 2 && (
         <section className={card}>
+          <header className="space-y-1 border-b border-slate-200/80 pb-4 dark:border-white/10">
+            <h2 className="text-xl font-semibold tracking-tight">Thông báo tự động</h2>
+            <p className="text-slate-600 dark:text-slate-300">Chọn loại thông báo, thời điểm gửi và hạn mức mỗi tháng.</p>
+          </header>
           <label className="flex gap-3 font-bold">
             <input
               type="checkbox"
@@ -481,6 +508,10 @@ export default function ZaloAdmin() {
       )}
       {tab === 3 && (
         <section className={card}>
+          <header className="space-y-1 border-b border-slate-200/80 pb-4 dark:border-white/10">
+            <h2 className="text-xl font-semibold tracking-tight">Soạn tin nhắn</h2>
+            <p className="text-slate-600 dark:text-slate-300">Chọn học sinh và xem trước tin nhắn trước khi gửi.</p>
+          </header>
           {control}
           {!eligible.length && <p>Chưa có người nhận đang bật thông báo.</p>}
           <div className="max-h-52 overflow-auto">
@@ -546,8 +577,30 @@ export default function ZaloAdmin() {
           )}
         </section>
       )}
+      {tab === 5 && (
+        <section className={card}>
+            <h2 className="text-lg font-bold">Bot và webhook</h2>
+            <p>{connection || (data.configured ? "Đã cấu hình token · Chưa kiểm tra" : "Chưa cấu hình token")}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="brand" disabled={!data.configured || busy} onClick={() => act("check")}>
+                Kiểm tra kết nối
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!data.live || busy}
+                onClick={() => act("register", { confirm: true }, "Thay webhook hiện tại bằng webhook của LMS?")}
+              >
+                Đăng ký webhook
+              </Button>
+            </div>
+        </section>
+      )}
       {tab === 4 && (
         <section className={card}>
+          <header className="space-y-1 border-b border-slate-200/80 pb-4 dark:border-white/10">
+            <h2 className="text-xl font-semibold tracking-tight">Lịch sử gửi tin</h2>
+            <p className="text-slate-600 dark:text-slate-300">Tra cứu kết quả gửi theo học sinh và trạng thái.</p>
+          </header>
           {control}
           <p>500 tin gần nhất · Nhấn Làm mới để xem kết quả.</p>
           {recipient && (

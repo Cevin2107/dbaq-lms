@@ -15,6 +15,7 @@ const id = (i) => "11111111-1111-4111-8111-" + String(i).padStart(12, "0");
   assert.equal((await one("select count(*) n from zalo_jobs where kind='public'")).n, 5);
   await db.exec(fs.readFileSync("supabase/migrations/20261221000300_zalo_approval_permissions.sql", "utf8"));
   await db.exec(fs.readFileSync("supabase/migrations/20261221000400_zalo_student_notifications.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/migrations/20261221000500_zalo_friendly_dialog.sql", "utf8"));
   await db.exec("alter role service_role bypassrls");
   await db.exec("set role service_role;update zalo_links set state='approved' where state='pending';reset role");
   assert.equal((await one("select state from zalo_links")).state, "approved");

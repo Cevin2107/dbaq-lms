@@ -67,6 +67,25 @@ assert.match(plan(data, defaults, now).reminders.deadline, /Toán/);
 assert.equal(logic.studentSettings(defaults, { daily: false }).daily, false);
 assert.equal(logic.studentSettings(defaults, { results: true }).results, false);
 assert.doesNotMatch(plan(data, defaults, now).reply("/help"), /\/stop|\/resume/);
+const mixed = {
+  ...data,
+  slots: [],
+  work: [
+    work,
+    { ...work, id: "no-due", title: "Không hạn", due: null },
+    { ...work, id: "expired", title: "Bài cũ", due: new Date(now - 1).toISOString() },
+    { ...work, id: "done", title: "Bài đã nộp", done: true },
+  ],
+};
+const mixedPlan = plan(mixed, defaults, now);
+assert.equal(mixedPlan.reply("/help"), mixedPlan.reply("/deadline"));
+assert.match(mixedPlan.reply("/baitap"), /Không hạn/);
+assert.doesNotMatch(mixedPlan.reply("/baitap"), /Bài cũ|Bài đã nộp/);
+assert.doesNotMatch(mixedPlan.reply("/help"), /\/deadline/);
+assert.match(mixedPlan.reply("/lichhoc"), /dbaq-lms\.vercel\.app\/register-schedule/);
+assert.match(mixedPlan.reply("/thongke"), /1\/4/);
+assert.deepEqual(mixedPlan.jobs.filter((job) => job.kind === "new").map((job) => job.key), ["new:a", "new:no-due"]);
+assert.doesNotMatch(mixedPlan.jobs.find((job) => job.kind === "daily").text, /Bài cũ|Bài đã nộp/);
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,

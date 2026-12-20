@@ -75,8 +75,8 @@ async function render(job: Job, cfg: Settings) {
       chat,
       text:
         p.state === "approved"
-          ? "Đã liên kết thành công! Nhắn /help để xem các lệnh."
-          : "Yêu cầu chưa được duyệt. Em liên hệ gia sư rồi nhắn /start để đăng ký lại.",
+          ? "Mình đã liên kết tài khoản cho em rồi! Em nhắn /baitap để xem bài, /lichhoc để xem lịch hoặc /help để xem các lệnh nhé."
+          : "Yêu cầu liên kết của em chưa được duyệt. Em hỏi gia sư rồi nhắn /start để mình giúp em đăng ký lại nhé.",
     };
   }
   if (link.state !== "approved" || (kind !== "reply" && (link.paused || link.opted_out))) return;

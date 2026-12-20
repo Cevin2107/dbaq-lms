@@ -68,7 +68,7 @@ const slotText = (s: Slot) =>
   (s.day === 8 ? "Chủ nhật" : "Thứ " + s.day) + " · " + s.start + "–" + s.end + " · " + s.name;
 const clock = (time: number) => new Date(time + 7 * hour).toISOString().slice(11, 16);
 const help =
-  "Chào em! Trợ lý ĐBAQ LMS hỗ trợ các lệnh sau\n/baitap · Bài chưa làm\n/deadline · Hạn nộp\n/lichhoc · Lịch học\n/diem · Kết quả\n/thongke · Tiến độ\n/profile · Tài khoản";
+  "Chào em! Mình là trợ lý ĐBAQ LMS. Em nhắn một trong các lệnh dưới đây để mình hỗ trợ nhé!\n/baitap · Bài chưa làm\n/lichhoc · Lịch học\n/diem · Kết quả\n/thongke · Tiến độ\n/profile · Tài khoản";
 
 export function plan(s: Snapshot, cfg: Settings, now: number) {
   const jobs: { kind: string; key: string; expires: string; text: string }[] = [];
@@ -79,32 +79,29 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
   const today = vn(now),
     midnight = start(today),
     wd = weekday(now);
-  const open = s.work.filter((w) => !w.done);
+  const open = s.work.filter((w) => !w.done && (!w.due || Date.parse(w.due) > now));
   const workLine = (w: Work) => {
     const link = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") + "/assignments/" + w.id + "/start";
     const due = w.due ? Date.parse(w.due) : 0;
     const tag = !due
       ? "Chưa đặt hạn"
-      : (due <= now
-          ? "🔴 Quá hạn"
-          : vn(due) === today
-            ? "🟠 Hôm nay"
-            : due - now <= 48 * hour
-              ? "🟡 Sắp hạn"
-              : "🟢 Còn hạn") +
+      : (vn(due) === today ? "🟠 Hạn hôm nay" : "🟢 Còn hạn") +
         " · " +
         clock(due) +
         " " +
         dateLabel(due);
     return w.title + " (" + w.subject + ")\n" + tag + "\n" + link;
   };
-  const list = (items: Work[]) => items.map(workLine).join("\n\n") || "Em không còn bài cần làm.";
+  const list = (items: Work[]) => items.map(workLine).join("\n\n") || "Em không còn bài nào cần làm lúc này nhé!";
   const daily = start(today, cfg.dailyAt);
-  const summary = "📚 BÀI TẬP CỦA EM\nChào " + s.name + "! Em còn " + open.length + " bài.\n" + list(open);
+  const summary = "📚 BÀI TẬP CỦA EM\nChào " + s.name + "! Em còn " + open.length + " bài có thể làm.\n\n" +
+    list([...open].sort((a, b) =>
+      (a.due ? Date.parse(a.due) : Infinity) - (b.due ? Date.parse(b.due) : Infinity),
+    ));
   if (now >= daily && (open.length || cfg.empty))
     add("daily", today, Math.min(daily + 3 * hour, midnight + day), summary);
   for (const w of open) {
-    add("new", w.id, now + day, "📚 BÀI MỚI\nChào " + s.name + "! Thầy vừa giao bài\n" + workLine(w));
+    add("new", w.id, now + day, "📚 BÀI MỚI\nChào " + s.name + "! Mình có bài mới gửi em đây!\n" + workLine(w));
     if (!w.due) continue;
     const due = Date.parse(w.due);
     for (const h of cfg.hours
@@ -149,12 +146,11 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
     );
   const commands: Record<string, string> = {
     baitap: summary,
-    deadline: "⏰ HẠN NỘP\n" + list(open.filter((w) => w.due && Date.parse(w.due) <= now + 7 * day)),
     lichhoc:
       "📅 LỊCH HỌC 7 NGÀY TỚI\n" +
-      (slots.map((x) => dateLabel(x.at) + " · " + slotText(x.slot)).join("\n") || "Chưa có ca đăng ký."),
-    diem: "KẾT QUẢ ĐÃ CÔNG BỐ\n" + (scores.map(scoreLine).join("\n") || "Chưa có điểm đã xác minh."),
-    thongke: "Em đã hoàn thành " + (s.work.length - open.length) + "/" + s.work.length + " bài được giao.",
+      (slots.map((x) => dateLabel(x.at) + " · " + slotText(x.slot)).join("\n") || "Mình chưa thấy em có ca học nào.\nEm có thể đăng ký lịch học ở đây nhé\nhttps://dbaq-lms.vercel.app/register-schedule"),
+    diem: "KẾT QUẢ ĐÃ CÔNG BỐ\n" + (scores.map(scoreLine).join("\n") || "Mình chưa thấy điểm nào được công bố cho em."),
+    thongke: "Em đã hoàn thành " + s.work.filter((w) => w.done).length + "/" + s.work.length + " bài được giao.",
     profile: "Tài khoản đã liên kết · " + s.name,
   };
   const remainingWeek = slots.filter(({ at }) => at < midnight + (8 - wd) * day);
@@ -174,8 +170,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
       const key = cmd
         .normalize("NFD")
         .replace(/[\u0300-\u036f\s/]/g, "")
-        .replace(/đ/g, "d")
-        .replace(/^hannop$/, "deadline");
+        .replace(/đ/g, "d");
       return Object.hasOwn(commands, key) ? commands[key] : help;
     },
   };
