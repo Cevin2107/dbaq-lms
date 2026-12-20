@@ -13,7 +13,7 @@ export const reminderLabels = {
   homework: "Bài còn chưa nộp",
   week: "Ca học còn lại tuần này",
   nextWeek: "Lịch học tuần tới",
-  deadline: "Hạn nộp sắp tới",
+  deadline: "Nhắc hạn nộp",
 };
 export type Reminder = keyof typeof reminderLabels;
 
@@ -110,7 +110,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
     }
     return w.title + " (" + w.subject + ")\n" + tag + "\n" + link;
   };
-  const list = (items: Work[], heading: string) => {
+  const list = (items: Work[], heading: string, maxPerGroup = 10) => {
     if (!items.length) return heading + "\nEm không còn bài nào cần làm lúc này nhé!";
     const dated = items.filter((w) => w.due).sort((a, b) => Date.parse(a.due!) - Date.parse(b.due!));
     const undated = items.filter((w) => !w.due);
@@ -119,7 +119,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
     let text = heading;
     let shown = 0;
     for (const [label, group] of [["🔷 CÓ HẠN NỘP", dated], ["🔷 KHÔNG CÓ HẠN NỘP", undated]] as const) {
-      for (const [index, work] of group.slice(0, 10).entries()) {
+      for (const [index, work] of group.slice(0, maxPerGroup).entries()) {
         const number = String(shown + 1).padStart(2, "0").split("").map((digit) => digits[Number(digit)]).join("");
         const entry = (index === 0 ? "\n\n" + label : "") + "\n\n" + number + " " + workLine(work);
         if (text.length + entry.length + footer.length + 2 > 2000) break;
@@ -150,13 +150,13 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
   }
   const scores = s.work.filter((w) => w.score != null);
   const scoreLine = (w: Work) => w.title + " · " + w.score + "/10";
-  for (const w of scores) add("results", w.id, now + day, "KẾT QUẢ HỌC TẬP\n" + scoreLine(w));
+  for (const w of scores) add("results", w.id, now + day, "📊 ĐIỂM ĐÃ CÔNG BỐ\n\n🔷 " + w.title + "\nĐiểm của em: " + w.score + "/10");
   const slots = s.slots
     .map((slot) => {
       let at = start(today, slot.start) + (slot.day - 1 - wd) * day;
       if (at <= now) at += 7 * day;
       if (at - now <= cfg.minutes * minute)
-        add("lesson", String(at), at, "⏰ SẮP ĐẾN GIỜ HỌC\n" + dateLabel(at) + " · " + slotText(slot));
+        add("lesson", String(at), at, "⏰ SẮP ĐẾN GIỜ HỌC\n\n🔷 " + slot.name + "\n" + dateLabel(at) + " · " + slot.start + "–" + slot.end);
       return { at, slot };
     })
     .sort((a, b) => a.at - b.at);
@@ -194,22 +194,24 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
   const commands: Record<string, string> = {
     baitap: summary,
     lichhoc:
-      "📅 LỊCH HỌC 7 NGÀY TỚI\n" +
+      "📅 LỊCH HỌC 7 NGÀY TỚI\n\n" +
       (slots.map((x) => dateLabel(x.at) + " · " + slotText(x.slot)).join("\n") || "Mình chưa thấy em có ca học nào.\nEm có thể đăng ký lịch học ở đây nhé\nhttps://dbaq-lms.vercel.app/register-schedule"),
-    diem: "KẾT QUẢ ĐÃ CÔNG BỐ\n" + (scores.map(scoreLine).join("\n") || "Mình chưa thấy điểm nào được công bố cho em."),
+    diem: "📊 ĐIỂM ĐÃ CÔNG BỐ\n\n" + (scores.map(scoreLine).join("\n") || "Mình chưa thấy điểm nào được công bố cho em."),
     thongke: "Em đã hoàn thành " + s.work.filter((w) => w.done).length + "/" + s.work.length + " bài được giao.",
     profile: "Tài khoản đã liên kết · " + s.name,
   };
   const remainingWeek = slots.filter(({ at }) => at < midnight + (8 - wd) * day);
-  const upcomingWork = open.filter((w) => w.due && Date.parse(w.due) > now && Date.parse(w.due) <= now + 7 * day);
+  const datedWork = open.filter((w) => w.due);
   const reminders: Record<Reminder, string | null> = {
     homework: open.length ? summary : null,
     nextWeek: weekSchedule(s.slots, now, true),
     week: remainingWeek.length
-      ? "📅 CÁC CA CÒN LẠI TUẦN NÀY\n" +
+      ? "📅 CÁC CA CÒN LẠI TUẦN NÀY\n\n" +
         remainingWeek.map(({ at, slot }) => dateLabel(at) + " · " + slotText(slot)).join("\n")
       : null,
-    deadline: upcomingWork.length ? list(upcomingWork, "⏰ HẠN NỘP TRONG 7 NGÀY TỚI") : null,
+    deadline: datedWork.length
+      ? list(datedWork, "⏰ NHẮC HẠN NỘP\nMình nhắc em " + datedWork.length + " bài chưa nộp còn hạn nhé!", datedWork.length)
+      : null,
   };
   return {
     jobs,
@@ -229,7 +231,7 @@ export function changes(before: Slot[], after: Slot[]) {
   const removed = old.filter((x) => !current.includes(x)),
     added = current.filter((x) => !old.includes(x));
   return removed.length || added.length
-    ? ["📅 LỊCH HỌC THAY ĐỔI", ...removed.map((x) => "Bỏ ca · " + x), ...added.map((x) => "Thêm ca · " + x)].join(
+    ? ["📅 LỊCH HỌC THAY ĐỔI", ...(removed.length ? ["", "🔷 CA ĐÃ BỎ", ...removed] : []), ...(added.length ? ["", "🔷 CA ĐÃ THÊM", ...added] : [])].join(
         "\n",
       )
     : null;

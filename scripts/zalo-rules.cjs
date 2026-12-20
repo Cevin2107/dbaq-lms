@@ -56,7 +56,7 @@ assert.ok(
   ).includes("results"),
 );
 assert.equal(changes([slot], [slot]), null);
-assert.match(changes([slot], []), /Bỏ ca/);
+assert.match(changes([slot], []), /CA ĐÃ BỎ/);
 assert.ok(limitText("🙂".repeat(1500)).length <= 2000);
 assert.match(plan(data, defaults, now).reply("lịch học"), /Ca tối/);
 assert.match(plan(data, defaults, now).reply("bài tập"), /example.test/);
@@ -114,6 +114,12 @@ assert.match(newWorkText, /BÀI TẬP MỚI\n\n🔷 Toán\n📘 Môn: Toán/);
 assert.match(newWorkText, /👉 Mở bài tập\nhttps:\/\/example\.test/);
 const deadlineText = plan(data, { ...defaults, daily: false }, now).jobs.find((job) => job.kind === "deadline").text;
 assert.match(deadlineText, /NHẮC HẠN NỘP\n\n🔷 Toán\n/);
+const allDeadlines = plan({
+  ...mixed,
+  work: [{ ...work, title: "Hạn xa", due: new Date(now + 15 * 86400000).toISOString() }, ...mixed.work],
+}, defaults, now).reminders.deadline;
+assert.match(allDeadlines, /NHẮC HẠN NỘP[\s\S]*🔷 CÓ HẠN NỘP[\s\S]*0️⃣1️⃣ Toán[\s\S]*0️⃣2️⃣ Hạn xa/);
+assert.doesNotMatch(allDeadlines, /Không hạn|Bài cũ|Bài đã nộp/);
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,
