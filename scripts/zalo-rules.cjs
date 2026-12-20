@@ -149,6 +149,25 @@ for (const hours of [24, 6, 1]) {
 assert.match(deadlines(now + 4 * 60000)[0].text, /56 phút/);
 assert.equal(deadlines(now + 3600000).length, 0);
 assert.equal(deadlines(now, { ...nearDue, work: [{ ...nearDue.work[0], done: true }] }).length, 0);
+const tomorrowStudent = { ...data, slots: [
+  { day: 2, start: "08:00", end: "09:00", name: "Ca 1" },
+  { day: 2, start: "14:00", end: "15:00", name: "Ca 2" },
+  { day: 2, start: "20:00", end: "21:00", name: "Ca 3" },
+] };
+const reminderTime = Date.parse("2026-12-20T20:00:00+07:00");
+const tomorrowReminders = (time, cfg = defaults, student = tomorrowStudent) =>
+  plan(student, cfg, time).jobs.filter((job) => job.kind === "lessonTomorrow");
+assert.equal(tomorrowReminders(reminderTime - 1).length, 0);
+assert.equal(tomorrowReminders(reminderTime).length, 1);
+assert.equal(tomorrowReminders(reminderTime)[0].key, "lessonTomorrow:2026-12-21");
+assert.equal(tomorrowReminders(reminderTime + 1000)[0].key, tomorrowReminders(reminderTime)[0].key);
+assert.match(tomorrowReminders(reminderTime)[0].text, /anh Quân vào ca sáng, ca chiều, ca tối/);
+assert.match(tomorrowReminders(reminderTime)[0].text, /21\/12\/2026 · Thứ 2/);
+assert.equal(tomorrowReminders(reminderTime + 4 * 3600000).length, 0);
+assert.equal(tomorrowReminders(reminderTime, { ...defaults, lessonTomorrow: false }).length, 0);
+assert.equal(tomorrowReminders(reminderTime, defaults, data).length, 0);
+assert.doesNotMatch(logic.weekSchedule(tomorrowStudent.slots, reminderTime, true), /Ca [123]/);
+assert.match(changes([], tomorrowStudent.slots), /Ca sáng[\s\S]*Ca chiều[\s\S]*Ca tối/);
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,

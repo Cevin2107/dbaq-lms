@@ -7,6 +7,7 @@ export const labels = {
   weekly: "Lịch tuần tới",
   changes: "Thay đổi lịch",
   lesson: "Nhắc giờ học",
+  lessonTomorrow: "Nhắc lịch ngày mai lúc 20:00",
   results: "Điểm đã công bố",
   progress: "Tổng kết tiến độ hằng tuần",
 };
@@ -36,6 +37,7 @@ export const defaults = {
   weekly: true,
   changes: true,
   lesson: true,
+  lessonTomorrow: true,
   results: false,
   progress: false,
   empty: false,
@@ -73,8 +75,16 @@ const vn = (time: number) => new Date(time + 7 * hour).toISOString().slice(0, 10
 const start = (date: string, time = "00:00") => Date.parse(date + "T" + time + ":00+07:00");
 const weekday = (time: number) => new Date(time + 7 * hour).getUTCDay() || 7;
 const dateLabel = (time: number) => vn(time).split("-").reverse().join("/");
+function slotName(slot: Slot) {
+  const number = /^ca\s*0?([123])$/i.exec(slot.name.trim())?.[1];
+  if (number === "1") return "Ca sáng";
+  if (number === "2") return "Ca chiều";
+  if (number === "3") return "Ca tối";
+  return slot.name;
+}
+
 const slotText = (s: Slot) =>
-  (s.day === 8 ? "Chủ nhật" : "Thứ " + s.day) + " · " + s.start + "–" + s.end + " · " + s.name;
+  (s.day === 8 ? "Chủ nhật" : "Thứ " + s.day) + " · " + s.start + "–" + s.end + " · " + slotName(s);
 export function weekSchedule(slots: Slot[], date: number, nextWeek: boolean) {
   const monday = start(vn(date)) + (1 - weekday(date) + (nextWeek ? 7 : 0)) * day;
   const heading = nextWeek ? "LỊCH HỌC TUẦN TỚI" : "LỊCH HỌC HIỆN TẠI CỦA EM";
@@ -229,10 +239,27 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
       let at = start(today, slot.start) + (slot.day - 1 - wd) * day;
       if (at <= now) at += 7 * day;
       if (at - now <= cfg.minutes * minute)
-        add("lesson", String(at), at, "⏰ SẮP ĐẾN GIỜ HỌC\nEm ơi, mình nhắc em chuẩn bị cho buổi học nhé!\n\n🔷 " + slot.name + "\n" + dateLabel(at) + " · " + slot.start + "–" + slot.end);
+        add("lesson", String(at), at, "⏰ SẮP ĐẾN GIỜ HỌC\nEm ơi, mình nhắc em chuẩn bị cho buổi học nhé!\n\n🔷 " + slotName(slot) + "\n" + dateLabel(at) + " · " + slot.start + "–" + slot.end);
       return { at, slot };
     })
     .sort((a, b) => a.at - b.at);
+  const tomorrow = midnight + day;
+  if (cfg.lessonTomorrow && now >= start(today, "20:00")) {
+    const tomorrowSlots = s.slots.filter((slot) => slot.day === weekday(tomorrow) + 1)
+      .sort((a, b) => a.start.localeCompare(b.start));
+    if (tomorrowSlots.length) {
+      const slotsByName = [...new Set(tomorrowSlots.map((slot) => slotName(slot).toLocaleLowerCase("vi-VN")))];
+      add("lessonTomorrow", vn(tomorrow), tomorrow, [
+        "📅 LỊCH HỌC NGÀY MAI",
+        "",
+        "Em ơi, ngày mai em có lịch học với anh Quân vào " + slotsByName.join(", ") + " đấy!",
+        "",
+        ...tomorrowSlots.map((slot) => "🔷 " + dateLabel(tomorrow) + " · " + slotText(slot)),
+        "",
+        "Em chú ý hoàn thành bài tập và ôn lại kiến thức trước buổi học nhé!",
+      ].join("\n"));
+    }
+  }
   let weekAt = start(today, cfg.weeklyAt) - ((wd - cfg.weeklyDay + 7) % 7) * day;
   if (weekAt > now) weekAt -= 7 * day;
   const monday = start(vn(weekAt)) + (8 - cfg.weeklyDay) * day;
@@ -287,10 +314,11 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
   };
 }
 export function changes(before: Slot[], after: Slot[]) {
-  const old = before.map(slotText),
-    current = after.map(slotText);
-  const removed = old.filter((x) => !current.includes(x)),
-    added = current.filter((x) => !old.includes(x));
+  const key = (slot: Slot) => JSON.stringify([slot.day, slot.start, slot.end, slot.name]);
+  const old = new Set(before.map(key));
+  const current = new Set(after.map(key));
+  const removed = before.filter((slot) => !current.has(key(slot))).map(slotText);
+  const added = after.filter((slot) => !old.has(key(slot))).map(slotText);
   return removed.length || added.length
     ? ["📅 LỊCH HỌC THAY ĐỔI", "Em ơi, mình báo em một vài thay đổi trong lịch học nhé!", ...(removed.length ? ["", "🔷 CA ĐÃ BỎ", ...removed] : []), ...(added.length ? ["", "🔷 CA ĐÃ THÊM", ...added] : [])].join(
         "\n",

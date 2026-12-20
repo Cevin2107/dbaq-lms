@@ -537,6 +537,7 @@ export default function ZaloAdmin() {
                 </label>
               </div>
               {notificationToggle("changes")}
+              {notificationToggle("lessonTomorrow")}
               {notificationToggle("lesson")}
               <label className="block space-y-1">Số phút nhắc trước buổi học
                 <input className={field} type="number" min="1" max="1440" value={c.settings.minutes}
