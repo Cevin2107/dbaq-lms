@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import {
@@ -38,6 +39,7 @@ const fieldStyle = "min-h-11 min-w-0 rounded-xl border border-slate-200 bg-white
 const availabilityKey = (slot: AvailableSchedule) => `${slot.day_of_week}-${slot.shift_id}`;
 
 export default function TeachingSchedulePage() {
+  const askConfirmation = useConfirmation();
   const [workspace, setWorkspace] = useState<(typeof WORKSPACES)[number]["id"]>("calendar");
   const [calendarStudent, setCalendarStudent] = useState("");
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -211,14 +213,14 @@ export default function TeachingSchedulePage() {
     setProxyOpen(true);
   };
 
-  const canDiscardProxy = () => !proxyDirty || window.confirm("Bỏ các thay đổi chưa lưu của đăng ký hộ?");
+  const canDiscardProxy = async () => !proxyDirty || (await askConfirmation("Bỏ các thay đổi chưa lưu của đăng ký hộ?"));
 
-  const closeProxy = () => {
-    if (!proxySaving && canDiscardProxy()) setProxyOpen(false);
+  const closeProxy = async () => {
+    if (!proxySaving && await canDiscardProxy()) setProxyOpen(false);
   };
 
-  const changeProxyStudent = (studentId: string) => {
-    if (canDiscardProxy()) loadProxyStudent(studentId);
+  const changeProxyStudent = async (studentId: string) => {
+    if (await canDiscardProxy()) loadProxyStudent(studentId);
   };
 
   const handleAddShift = async () => {
@@ -247,7 +249,7 @@ export default function TeachingSchedulePage() {
   };
 
   const handleDeleteShift = async (id: string) => {
-    if (!confirm("Xoá ca học này sẽ xoá luôn tất cả lịch rảnh và đăng ký liên quan. Bạn có chắc không?")) return;
+    if (!(await askConfirmation("Xoá ca học này sẽ xoá luôn tất cả lịch rảnh và đăng ký liên quan. Bạn có chắc không?"))) return;
     try {
       const res = await fetch(`/api/admin/shifts/${id}`, { method: "DELETE" });
       if (res.ok) {
@@ -289,7 +291,7 @@ export default function TeachingSchedulePage() {
     if (!availabilityDirty || saving) return;
     const affected = availableSchedules.filter((slot) =>
       !editedSlotKeys.has(availabilityKey(slot)) && slotOwners.has(slot.id)).length;
-    if (affected && !window.confirm(`Đóng các ca đã chọn sẽ xóa ${affected} lịch đã đăng ký. Tiếp tục lưu?`)) return;
+    if (affected && !(await askConfirmation(`Đóng các ca đã chọn sẽ xóa ${affected} lịch đã đăng ký. Tiếp tục lưu?`))) return;
     setSaving(true);
     try {
       const res = await fetch("/api/admin/available-schedules", {
@@ -332,7 +334,7 @@ export default function TeachingSchedulePage() {
   };
 
   const handleResetRegistration = async (studentId: string, studentName: string) => {
-    if (!confirm(`Bạn có chắc chắn muốn xoá toàn bộ lịch đăng ký của học sinh ${studentName}?`)) return;
+    if (!(await askConfirmation(`Bạn có chắc chắn muốn xoá toàn bộ lịch đăng ký của học sinh ${studentName}?`))) return;
     setProxySaving(true);
     setProxyError("");
     try {
@@ -369,7 +371,7 @@ export default function TeachingSchedulePage() {
 
   const handleSaveProxy = async () => {
     if (!selectedProxyStudent || !proxyDirty || proxySaving) return;
-    if (!proxySelections.length && !window.confirm("Bỏ toàn bộ ca đã đăng ký của học sinh này?")) return;
+    if (!proxySelections.length && !(await askConfirmation("Bỏ toàn bộ ca đã đăng ký của học sinh này?"))) return;
     setProxySaving(true);
     setProxyError("");
     try {
@@ -396,10 +398,8 @@ export default function TeachingSchedulePage() {
 
   const handleApplyCurrentMonth = async () => {
     const { month: currentMonthNumber, year: currentYearNumber } = getVietnamCalendarMonth();
-    const confirmed = window.confirm(
-      `Áp dụng toàn bộ lịch đăng ký hiện tại sang Google Calendar cho Tháng ${currentMonthNumber}/${currentYearNumber}?\n\n` +
-      `Toàn bộ các ca đã đăng ký của học sinh sẽ được đồng bộ lên Google Calendar lặp lại hàng tuần cho đến hết ngày cuối cùng của Tháng ${currentMonthNumber}.`
-    );
+    const confirmed = (await askConfirmation(`Áp dụng toàn bộ lịch đăng ký hiện tại sang Google Calendar cho Tháng ${currentMonthNumber}/${currentYearNumber}?\n\n` +
+      `Toàn bộ các ca đã đăng ký của học sinh sẽ được đồng bộ lên Google Calendar lặp lại hàng tuần cho đến hết ngày cuối cùng của Tháng ${currentMonthNumber}.`));
     if (!confirmed) return;
 
     setApplyingMonth(true);
@@ -449,8 +449,8 @@ export default function TeachingSchedulePage() {
             className="inline-flex size-10 items-center justify-center rounded-full hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#0066cc] dark:hover:bg-white/10">
             <ExternalLink className="size-4" />
           </a>
-          <Button variant="ghost" size="icon" disabled={saving || loading} onClick={() => {
-            if (availabilityDirty && !window.confirm("Bỏ thay đổi lịch mở chưa lưu và làm mới dữ liệu?")) return;
+          <Button variant="ghost" size="icon" disabled={saving || loading} onClick={async () => {
+            if (availabilityDirty && !(await askConfirmation("Bỏ thay đổi lịch mở chưa lưu và làm mới dữ liệu?"))) return;
             setAvailabilityDraft(null);
             void fetchData();
           }} aria-label="Làm mới dữ liệu" title="Làm mới dữ liệu">

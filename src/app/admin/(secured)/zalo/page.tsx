@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SystemDialog, useConfirmation } from "@/components/ui/Confirmation";
 import { useToast } from "@/components/ui/Toast";
 import { Activity, ArrowUpRight, Bell, CircleAlert, History, LayoutDashboard, Link2, Send, Settings2 } from "lucide-react";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
@@ -81,27 +82,6 @@ const date = (v: string) =>
 const name = (l?: LinkRow) => l?.student_profiles?.full_name || "Khách";
 const url = "/api/admin/zalo";
 
-function ZaloActionDialog({ title, onClose, children }: {
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
-  return (
-    <dialog ref={dialog} aria-labelledby="zalo-action-title"
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
-      className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-[2rem] border border-white/80 bg-white p-5 text-slate-900 shadow-2xl backdrop:bg-slate-950/45 backdrop:backdrop-blur-sm dark:border-white/10 dark:bg-[#1d1d1f] dark:text-slate-100 sm:p-6">
-      <h2 id="zalo-action-title" className="mb-4 text-xl font-semibold tracking-tight">{title}</h2>
-      {children}
-    </dialog>
-  );
-}
-
 export default function ZaloAdmin() {
   const [data, setData] = useState<Data>();
   const [tab, setTab] = useState(0);
@@ -119,7 +99,7 @@ export default function ZaloAdmin() {
   const [recipient, setRecipient] = useState("");
   const [draft, setDraft] = useState<Data["c"]>();
   const [connection, setConnection] = useState("");
-  const [confirmation, setConfirmation] = useState<{ text: string; proceed: () => void }>();
+  const askConfirmation = useConfirmation();
   const [resendError, setResendError] = useState("");
   const [resendPreview, setResendPreview] = useState<{ id: string; text: string; batch: string }>();
   const refresh = useCallback(async () => {
@@ -137,10 +117,8 @@ export default function ZaloAdmin() {
   }, [refresh, addToast]);
   async function act(action: string, body: Record<string, unknown> = {}, confirmText?: string) {
     if (actionInProgress.current) return;
-    if (confirmText) {
-      setConfirmation({ text: confirmText, proceed: () => { void act(action, body); } });
-      return;
-    }
+    if (confirmText && !(await askConfirmation(confirmText))) return;
+    if (actionInProgress.current) return;
     actionInProgress.current = true;
     setBusy(true);
     if (action === "preview-resend" || action === "resend") setResendError("");
@@ -195,11 +173,8 @@ export default function ZaloAdmin() {
       setBusy(false);
     }
   }
-  function change(i: number) {
-    if (draft && tab === 2 && i !== 2) {
-      setConfirmation({ text: "Bỏ thay đổi thông báo chưa lưu?", proceed: () => switchTab(i) });
-      return;
-    }
+  async function change(i: number) {
+    if (draft && tab === 2 && i !== 2 && !(await askConfirmation("Bỏ thay đổi thông báo chưa lưu?"))) return;
     switchTab(i);
   }
   function switchTab(i: number) {
@@ -257,6 +232,15 @@ export default function ZaloAdmin() {
     failed: "bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-200",
     retry: "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
     queued: "bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200",
+  };
+  const templateHelp: Record<Reminder | "", string> = {
+    "": "Viết nội dung chung cho các học sinh đã chọn.",
+    homework: "Gồm bài còn hạn và bài không đặt hạn. Bỏ qua bài đã nộp hoặc quá hạn.",
+    deadline: "Chỉ nhắc bài chưa nộp có hạn còn hiệu lực, xếp hạn gần trước.",
+    week: "Chỉ xem các ca chưa bắt đầu, từ bây giờ đến hết Chủ nhật.",
+    currentWeek: "Xem toàn bộ ca trong tuần này, kể cả ca đã qua.",
+    nextWeek: "Xem lịch từ thứ Hai đến Chủ nhật của tuần sau.",
+    progress: "Tính bài đã nộp từ đầu tuần và trung bình các điểm đã công bố.",
   };
   const control = (
     <div className="flex flex-wrap gap-2">
@@ -614,12 +598,24 @@ export default function ZaloAdmin() {
                 </p>
               )}
           <label className="block space-y-2 text-sm font-medium">
-            <span>Loại tin nhắn</span>
-            <select className={field} value={template} disabled={busy}
+            <span id="zalo-message-type">Loại tin nhắn</span>
+            <select aria-labelledby="zalo-message-type" className={field} value={template} disabled={busy}
               onChange={(e) => { setTemplate(e.target.value as Reminder | ""); setBatch(""); }}>
               <option value="">Soạn tin nhắn</option>
-              {Object.entries(reminderLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              <optgroup label="Bài tập">
+                <option value="homework">{reminderLabels.homework}</option>
+                <option value="deadline">{reminderLabels.deadline}</option>
+              </optgroup>
+              <optgroup label="Lịch học">
+                <option value="week">{reminderLabels.week}</option>
+                <option value="currentWeek">{reminderLabels.currentWeek}</option>
+                <option value="nextWeek">{reminderLabels.nextWeek}</option>
+              </optgroup>
+              <optgroup label="Kết quả học tập">
+                <option value="progress">{reminderLabels.progress}</option>
+              </optgroup>
             </select>
+            <span className="block text-xs font-normal text-slate-600 dark:text-slate-300">{templateHelp[template]}</span>
           </label>
           {!template && (
             <textarea className={field} rows={4} placeholder="Soạn nội dung" maxLength={2000}
@@ -740,20 +736,8 @@ export default function ZaloAdmin() {
           </ul>
         </section>
       )}
-      {confirmation && (
-        <ZaloActionDialog title="Xác nhận thao tác" onClose={() => setConfirmation(undefined)}>
-          <p className="text-sm text-slate-600 dark:text-slate-300">{confirmation.text}</p>
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <Button variant="outline" autoFocus onClick={() => setConfirmation(undefined)}>Hủy</Button>
-            <Button variant="brand" onClick={() => {
-              setConfirmation(undefined);
-              confirmation.proceed();
-            }}>Xác nhận</Button>
-          </div>
-        </ZaloActionDialog>
-      )}
       {resendPreview && (
-        <ZaloActionDialog title="Xem trước tin gửi lại" onClose={() => { if (!busy) setResendPreview(undefined); }}>
+        <SystemDialog title="Xem trước tin gửi lại" onClose={() => { if (!busy) setResendPreview(undefined); }}>
           <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
             Người nhận: {name(links.find((link) => link.id === jobs.find((job) => job.id === resendPreview.id)?.link_id))}
           </p>
@@ -766,7 +750,7 @@ export default function ZaloAdmin() {
             <Button variant="brand" loading={busy} disabled={!canSend}
               onClick={() => act("resend", { id: resendPreview.id, batch: resendPreview.batch })}>Gửi tin</Button>
           </div>
-        </ZaloActionDialog>
+        </SystemDialog>
       )}
     </div>
   );

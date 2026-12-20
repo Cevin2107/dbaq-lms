@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { useState, useEffect } from "react";
 import { PanelLoading } from "@/components/ui/PanelLoading";
 import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
@@ -132,6 +133,7 @@ function SettingToggle({
 }
 
 export function OverviewTab({ assignmentId, initialData, initialQuestions = [] }: { assignmentId: string; initialData: any; initialQuestions?: any[] }) {
+  const askConfirmation = useConfirmation();
   const router = useRouter();
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const [editForm, setEditForm] = useState<EditForm>(() => normalizeInitialData(initialData));
@@ -158,7 +160,7 @@ export function OverviewTab({ assignmentId, initialData, initialQuestions = [] }
 
   const handleToggleType = async () => {
     if (isCurrentQuiz) {
-      if (!confirm("Chuyển bài thi này sang dạng Bài tập thông thường?\n\nHọc sinh sẽ làm bài theo dạng hoàn thành tất cả câu rồi nộp bài mới biết kết quả.")) return;
+      if (!(await askConfirmation("Chuyển bài thi này sang dạng Bài tập thông thường?\n\nHọc sinh sẽ làm bài theo dạng hoàn thành tất cả câu rồi nộp bài mới biết kết quả."))) return;
       setConverting(true);
       try {
         const res = await fetch(`/api/admin/assignments/${assignmentId}`, {
@@ -185,7 +187,7 @@ export function OverviewTab({ assignmentId, initialData, initialQuestions = [] }
         return;
       }
 
-      if (!confirm("Chuyển bài tập này sang dạng Quiz trực tuyến?\n\nHọc sinh sẽ làm theo dạng từng câu, phản hồi trực tiếp kết quả đúng/sai theo thời gian thực.")) return;
+      if (!(await askConfirmation("Chuyển bài tập này sang dạng Quiz trực tuyến?\n\nHọc sinh sẽ làm theo dạng từng câu, phản hồi trực tiếp kết quả đúng/sai theo thời gian thực."))) return;
       setConverting(true);
       try {
         const res = await fetch(`/api/admin/assignments/${assignmentId}`, {
@@ -275,7 +277,7 @@ export function OverviewTab({ assignmentId, initialData, initialQuestions = [] }
   };
 
   const handleDelete = async () => {
-    if (!confirm("Xóa bài tập này? Hành động này sẽ xóa cả câu hỏi và các lần nộp.")) return;
+    if (!(await askConfirmation("Xóa bài tập này? Hành động này sẽ xóa cả câu hỏi và các lần nộp."))) return;
     try {
       const res = await fetch(`/api/admin/assignments/${assignmentId}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Xóa thất bại");

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { GuardedLink } from "@/components/ui/GuardedLink";
 import { ArrowLeft } from "lucide-react";
 import { adminSections, type AdminSection } from "./adminSections";
 import { cn } from "@/lib/utils";
@@ -12,18 +12,16 @@ export function AdminPageHeader({ section, title, description, actions, back, on
   description?: ReactNode;
   actions?: ReactNode;
   back?: { href: string; label: string };
-  onBack?: () => boolean;
+  onBack?: () => boolean | Promise<boolean>;
 }) {
   const { icon: Icon, title: sectionTitle, description: sectionDescription } = adminSections[section];
   const subtitle = description ?? sectionDescription;
   return (
     <header className="space-y-3 rounded-[2rem] border border-white/70 bg-white/80 p-4 shadow-sm backdrop-blur-xl dark:border-white/10 dark:bg-[#1d1d1f]/80 sm:p-6">
       {back && (
-        <Link href={back.href} onClick={(event) => {
-          if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && onBack?.() === false) event.preventDefault();
-        }} className="inline-flex min-h-9 items-center gap-2 rounded-full text-sm font-medium text-slate-600 hover:text-[#0066cc] dark:text-slate-400 dark:hover:text-blue-300">
+        <GuardedLink href={back.href} canLeave={onBack} className="inline-flex min-h-9 items-center gap-2 rounded-full text-sm font-medium text-slate-600 hover:text-[#0066cc] dark:text-slate-400 dark:hover:text-blue-300">
           <ArrowLeft className="size-4" aria-hidden /> {back.label}
-        </Link>
+        </GuardedLink>
       )}
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
         <div className="flex min-w-0 max-w-3xl flex-[1_1_16rem] items-center gap-3 sm:gap-4">

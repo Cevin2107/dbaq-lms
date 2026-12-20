@@ -1,5 +1,6 @@
 'use client';
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
 import { useState, useEffect, useRef } from "react";
@@ -90,6 +91,7 @@ const formatTimeShort = (timeStr?: string) => {
 };
 
 export default function AdminDashboardPage() {
+  const askConfirmation = useConfirmation();
   const { data: assignments = [], isLoading: isAssignmentsLoading, refetch: refetchAssignments } = useAdminAssignments();
   const { addToast } = useToast();
 
@@ -206,7 +208,7 @@ export default function AdminDashboardPage() {
       addToast({ title: "Có nhiều học sinh trùng tên", description: "Mở Lịch dạy, chọn đúng hồ sơ rồi ghi buổi.", variant: "error" });
       return;
     }
-    if (!matching.length && !window.confirm(`Tạo hồ sơ lịch dạy cho ${shiftStudentName} với mức 200.000 đ/buổi và ghi buổi ${subjectNameVi}?`)) return;
+    if (!matching.length && !(await askConfirmation(`Tạo hồ sơ lịch dạy cho ${shiftStudentName} với mức 200.000 đ/buổi và ghi buổi ${subjectNameVi}?`))) return;
     attendancePending.current = true;
     setTogglingKeys((prev) => ({ ...prev, [toggleKey]: true }));
 
@@ -231,7 +233,7 @@ export default function AdminDashboardPage() {
       );
 
       if (existingSession) {
-        if (!window.confirm(`Bỏ buổi ${subjectNameVi} ngày ${formattedDateVi} của ${shiftStudentName}?`)) return;
+        if (!(await askConfirmation(`Bỏ buổi ${subjectNameVi} ngày ${formattedDateVi} của ${shiftStudentName}?`))) return;
         // Optimistic UI state removal
         setMonthlySessions((prev) => prev.filter((s) => s.id !== existingSession.id));
         setStatsData((prev) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -16,6 +17,7 @@ type Draft = { id: string; started_at: string };
 type DraftCheck = { key: string; draft: Draft | null; failed?: boolean };
 
 export default function StartAssignmentPage({ params }: { params: Promise<{ id: string }> }) {
+  const askConfirmation = useConfirmation();
   const [assignmentId, setAssignmentId] = useState("");
   const router = useRouter();
   const [assignment, setAssignment] = useState<Assignment | null>(null);
@@ -134,7 +136,7 @@ export default function StartAssignmentPage({ params }: { params: Promise<{ id: 
   }
 
   async function discard() {
-    if (!draft || pending.current || !window.confirm("Bỏ bài làm đang dở? Các câu trả lời chưa nộp sẽ bị xóa.")) return;
+    if (!draft || pending.current || !(await askConfirmation("Bỏ bài làm đang dở? Các câu trả lời chưa nộp sẽ bị xóa."))) return;
     pending.current = true;
     setWorking(true);
     setError("");

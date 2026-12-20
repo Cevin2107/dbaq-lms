@@ -13,10 +13,12 @@ export const labels = {
 };
 export type NotificationPreferences = Partial<Record<keyof typeof labels | "empty", boolean>>;
 export const reminderLabels = {
-  homework: "Bài còn chưa nộp",
-  week: "Ca học còn lại tuần này",
-  nextWeek: "Lịch học tuần tới",
-  deadline: "Nhắc hạn nộp",
+  homework: "Bài chưa nộp còn làm được",
+  deadline: "Bài chưa nộp có hạn",
+  week: "Các ca còn lại tuần này",
+  currentWeek: "Toàn bộ lịch tuần này",
+  nextWeek: "Toàn bộ lịch tuần tới",
+  progress: "Tóm tắt tiến độ tuần này",
 };
 export type Reminder = keyof typeof reminderLabels;
 
@@ -94,7 +96,7 @@ export function weekSchedule(slots: Slot[], date: number, nextWeek: boolean) {
     "📅 " + heading,
     dateLabel(monday) + " – " + dateLabel(monday + 6 * day),
     "",
-    ...(rows.length ? rows : ["Mình chưa thấy em có ca học nào trong tuần này.", "Em đăng ký lịch ở đây nhé", "https://dbaq-lms.vercel.app/register-schedule"]),
+    ...(rows.length ? rows : ["Mình chưa thấy em có ca học nào trong khoảng thời gian trên.", "Em đăng ký lịch ở đây nhé", "https://dbaq-lms.vercel.app/register-schedule"]),
   ].join("\n");
 }
 const clock = (time: number) => new Date(time + 7 * hour).toISOString().slice(11, 16);
@@ -292,7 +294,9 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
   const datedWork = open.filter((w) => w.due);
   const reminders: Record<Reminder, string | null> = {
     homework: open.length ? summary : null,
+    currentWeek: weekSchedule(s.slots, now, false),
     nextWeek: weekSchedule(s.slots, now, true),
+    progress: s.work.some((work) => Array.isArray(work.recentSubmissions)) ? weeklyProgress(s, now) : null,
     week: remainingWeek.length
       ? "📅 CÁC CA CÒN LẠI TUẦN NÀY\n\n" +
         remainingWeek.map(({ at, slot }) => dateLabel(at) + " · " + slotText(slot)).join("\n")

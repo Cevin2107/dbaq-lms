@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useToast } from "@/components/ui/Toast";
@@ -58,6 +59,7 @@ function CustomCheckbox({
 }
 
 export default function DatabaseCleanupModal({ onClose }: { onClose: () => void }) {
+  const askConfirmation = useConfirmation();
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<CleanupTabProps["type"]>("assignments");
   const [items, setItems] = useState<CleanupItem[]>([]);
@@ -145,7 +147,7 @@ export default function DatabaseCleanupModal({ onClose }: { onClose: () => void 
       return;
     }
 
-    if (!confirm(`Bạn có chắc muốn xóa ${selectedItems.size} mục đã chọn? Hành động này không thể hoàn tác!`)) {
+    if (!(await askConfirmation(`Bạn có chắc muốn xóa ${selectedItems.size} mục đã chọn? Hành động này không thể hoàn tác!`))) {
       return;
     }
 

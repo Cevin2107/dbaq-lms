@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDays, Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
@@ -37,6 +38,7 @@ const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.sl
 export function RegistrationCalendar({
   shifts, schedules, students, registrations, onRefresh, onMoveConfirmed, filter, onFilterChange, onOpenProxy, onOpenSettings,
 }: Props) {
+  const askConfirmation = useConfirmation();
   const [nameOrder, setNameOrder] = useState("asc");
   const [timeOrder, setTimeOrder] = useState("asc");
   const [clockMinute, setClockMinute] = useState<number | null>(null);
@@ -173,7 +175,7 @@ export function RegistrationCalendar({
   }
 
   async function removeRegistration(card: Card) {
-    if (disabled || !window.confirm(`Xóa ca học của ${card.name}? Ô này sẽ trở về ca trống.`)) return;
+    if (disabled || !(await askConfirmation(`Xóa ca học của ${card.name}? Ô này sẽ trở về ca trống.`))) return;
     const query = new URLSearchParams({
       student_id: card.studentId,
       registration_id: card.registration.registration_id,

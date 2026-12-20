@@ -1,3 +1,4 @@
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X, Plus, Trash2 } from "lucide-react";
@@ -23,6 +24,7 @@ export function SessionModal({
   studentName,
   studentColor,
 }: SessionModalProps) {
+  const askConfirmation = useConfirmation();
   const [mounted, setMounted] = useState(false);
   const [selectedSubject, setSelectedSubject] = useState<Subject>("Toan");
 
@@ -40,8 +42,8 @@ export function SessionModal({
     onAdd(selectedSubject);
   };
 
-  const handleDelete = () => {
-    if (window.confirm("Bạn có chắc muốn xóa tất cả buổi dạy trong ngày này?")) {
+  const handleDelete = async () => {
+    if ((await askConfirmation("Bạn có chắc muốn xóa tất cả buổi dạy trong ngày này?"))) {
       onDelete();
     }
   };

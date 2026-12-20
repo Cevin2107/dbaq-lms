@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { PanelLoading } from "@/components/ui/PanelLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -52,6 +53,7 @@ interface StudentStats {
 const normalizeIdentity = (value?: string | null) => value?.trim().toLocaleLowerCase("vi") ?? "";
 
 export default function AdminStatsPage() {
+  const askConfirmation = useConfirmation();
   const [students, setStudents] = useState<StudentStats[]>([]);
   const [authStudents, setAuthStudents] = useState<Array<{ id: string; full_name: string; email: string }>>([]);
   const [loading, setLoading] = useState(true);
@@ -203,7 +205,7 @@ export default function AdminStatsPage() {
   const deleteSelectedItems = async () => {
     if (deleting || !selectedCount) return;
 
-    if (!confirm(`Bạn có chắc muốn xóa ${selectedSubmissions.size} bài đã nộp và ${selectedSessions.size} bài đang làm?`)) {
+    if (!(await askConfirmation(`Bạn có chắc muốn xóa ${selectedSubmissions.size} bài đã nộp và ${selectedSessions.size} bài đang làm?`))) {
       return;
     }
 
@@ -255,7 +257,7 @@ export default function AdminStatsPage() {
   };
 
   const deleteAllStudentData = async (studentName: string) => {
-    if (!confirm(`⚠️ BẠN CÓ CHẮC CHẮN muốn xóa TẬT CẢ của học sinh "${studentName}"?\n\nĐiều này sẽ xóa:\n- Tài khoản auth (email, mật khẩu)\n- Tất cả bài đã nộp\n- Tất cả bài đang làm dở\n- Không thể khôi phục!\n\nNhấn OK để xóa.`)) {
+    if (!(await askConfirmation(`⚠️ BẠN CÓ CHẮC CHẮN muốn xóa TẬT CẢ của học sinh "${studentName}"?\n\nĐiều này sẽ xóa:\n- Tài khoản auth (email, mật khẩu)\n- Tất cả bài đã nộp\n- Tất cả bài đang làm dở\n- Không thể khôi phục!`))) {
       return;
     }
 

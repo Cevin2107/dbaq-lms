@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Check, Lock, Minus, Plus } from "lucide-react";
@@ -47,6 +48,7 @@ export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDra
   draft?: ScheduleDraft | null;
   onDraftChange?: Dispatch<SetStateAction<ScheduleDraft | null>>;
 } = {}) {
+  const askConfirmation = useConfirmation();
   const router = useRouter();
   const panelId = useId();
   const queryClient = useQueryClient();
@@ -113,7 +115,7 @@ export function ScheduleRegistrationPanel({ studentId, draft: sharedDraft, onDra
 
   async function save() {
     if (!data || !dirty || loading || updating.current || needsReview || selected.length > max) return;
-    if (!selected.length && !window.confirm("Bỏ toàn bộ các ca đã đăng ký?")) return;
+    if (!selected.length && !(await askConfirmation("Bỏ toàn bộ các ca đã đăng ký?"))) return;
     updating.current = true;
     setSaving(true);
     setNotice(null);

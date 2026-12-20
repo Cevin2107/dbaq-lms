@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import "katex/dist/katex.min.css";
 import { QueryProvider } from "@/providers/QueryProvider";
+import { ConfirmationProvider } from "@/components/ui/Confirmation";
 import { ToastProvider } from "@/components/ui/Toast";
 import { ThemeProvider } from "@/providers/ThemeProvider";
 
@@ -91,7 +92,7 @@ export default function RootLayout({
         <QueryProvider>
           <ThemeProvider>
             <ToastProvider>
-              {children}
+              <ConfirmationProvider>{children}</ConfirmationProvider>
             </ToastProvider>
           </ThemeProvider>
         </QueryProvider>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AdminPageHeader, adminPageStyle, adminTabNavStyle, adminTabStyle } from "./AdminPageHeader";
@@ -26,12 +27,13 @@ interface AssignmentDetailTabsProps {
 }
 
 export function AssignmentDetailTabs({ assignmentId, initialAssignment, initialQuestions }: AssignmentDetailTabsProps) {
+  const askConfirmation = useConfirmation();
   const params = useSearchParams();
   const active = tabs.find((tab) => tab.id === params.get("tab")) ?? tabs[0];
   const [assignmentDraft, setAssignmentDraft] = useState(false);
   const isQuiz = initialAssignment?.type === "QUIZ";
   const hidden = Boolean(initialAssignment.isHidden);
-  const allowLeave = () => !assignmentDraft || window.confirm("Bỏ thay đổi danh sách giao bài chưa lưu?");
+  const allowLeave = async () => !assignmentDraft || (await askConfirmation("Bỏ thay đổi danh sách giao bài chưa lưu?"));
 
   return (
     <div className={adminPageStyle}>

@@ -1,3 +1,4 @@
+import { useConfirmation } from "@/components/ui/Confirmation";
 import React, { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { AdminCardHeader } from "./AdminCardHeader";
 import { useQueryClient } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ import type { Assignment, Question } from "@/lib/types";
 import { ExamExportButton } from "./ExamExportButton";
 
 export function QuestionBuilderTab({ assignment, initialQuestions, isQuiz = false }: { assignment: Assignment; initialQuestions: Question[]; isQuiz?: boolean }) {
+  const askConfirmation = useConfirmation();
   const assignmentId = assignment.id;
   const [questions, setQuestions] = useState<any[]>(initialQuestions);
   const [showAiModal, setShowAiModal] = useState(false);
@@ -195,7 +197,7 @@ export function QuestionBuilderTab({ assignment, initialQuestions, isQuiz = fals
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Xóa câu hỏi này?")) return;
+    if (!(await askConfirmation("Xóa câu hỏi này?"))) return;
     try {
       const res = await fetch(`/api/admin/questions/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Xóa thất bại");
@@ -209,7 +211,7 @@ export function QuestionBuilderTab({ assignment, initialQuestions, isQuiz = fals
 
   const handleBulkDelete = async () => {
     if (selectedIds.size === 0) return;
-    if (!confirm(`Xóa ${selectedIds.size} câu hỏi đã chọn?`)) return;
+    if (!(await askConfirmation(`Xóa ${selectedIds.size} câu hỏi đã chọn?`))) return;
     
     setIsDeletingBulk(true);
     try {

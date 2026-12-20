@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { useCallback, useEffect, useState } from "react";
 import { Search, Users } from "lucide-react";
 import { AdminCardHeader } from "./AdminCardHeader";
@@ -18,6 +19,7 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
   hidden: boolean;
   onDirtyChange: (dirty: boolean) => void;
 }) {
+  const askConfirmation = useConfirmation();
   const endpoint = `/api/admin/assignments/${assignmentId}/assign`;
   const [students, setStudents] = useState<Student[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
@@ -103,7 +105,7 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
 
   async function save() {
     if (!dirty || saving || loading || loadFailed || needsReview) return;
-    if (!selected.length && !window.confirm("Gỡ bài tập khỏi toàn bộ học sinh đã được giao?")) return;
+    if (!selected.length && !(await askConfirmation("Gỡ bài tập khỏi toàn bộ học sinh đã được giao?"))) return;
     setSaving(true);
     setNotice(null);
     try {
@@ -188,15 +190,15 @@ export function AssignTab({ assignmentId, hidden, onDirtyChange }: {
             {dirty && <span className="block text-xs">{additions.length} thêm · {removals.length} gỡ · Chưa lưu</span>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant={needsReview ? "brand" : "ghost"} disabled={saving || loading} onClick={() => {
+            <Button variant={needsReview ? "brand" : "ghost"} disabled={saving || loading} onClick={async () => {
               if (needsReview) {
                 void load(undefined, { additions, removals });
-              } else if (!dirty || window.confirm("Bỏ thay đổi và tải lại danh sách đã giao?")) {
+              } else if (!dirty || (await askConfirmation("Bỏ thay đổi và tải lại danh sách đã giao?"))) {
                 void load();
               }
             }}>{needsReview ? "Tải danh sách mới" : "Tải lại"}</Button>
             {hidden && !dirty && saved.length > 0 && !loading && !loadFailed && !needsReview ? (
-              <LocalTabLink href="?tab=overview" canLeave={() => !dirty || window.confirm("Bỏ thay đổi danh sách giao bài chưa lưu?")} className="inline-flex min-h-10 items-center rounded-full bg-[#0066cc] px-4 text-sm font-semibold text-white hover:bg-[#005bb5]">
+              <LocalTabLink href="?tab=overview" canLeave={async () => !dirty || (await askConfirmation("Bỏ thay đổi danh sách giao bài chưa lưu?"))} className="inline-flex min-h-10 items-center rounded-full bg-[#0066cc] px-4 text-sm font-semibold text-white hover:bg-[#005bb5]">
                 Đến cài đặt hiển thị
               </LocalTabLink>
             ) : (

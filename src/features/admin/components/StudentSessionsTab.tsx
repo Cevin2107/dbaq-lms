@@ -1,3 +1,4 @@
+import { useConfirmation } from "@/components/ui/Confirmation";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import clsx from "clsx";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,6 +29,7 @@ import {
 } from "lucide-react";
 
 export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
+  const askConfirmation = useConfirmation();
   const { addToast } = useToast();
   const queryClient = useQueryClient();
   const [selectedSession, setSelectedSession] = useState<any | null>(null);
@@ -109,7 +111,7 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
   }, [assignmentId, queryClient]);
 
   const handleDeleteSession = async (sessionId: string) => {
-    if (!confirm("Xóa phiên làm bài này? Toàn bộ quá trình của học sinh sẽ bị mất.")) return;
+    if (!(await askConfirmation("Xóa phiên làm bài này? Toàn bộ quá trình của học sinh sẽ bị mất."))) return;
     try {
       const res = await fetch(`/api/student-sessions/${sessionId}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Xóa thất bại");

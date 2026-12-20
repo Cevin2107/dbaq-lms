@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import DatabaseSizeCard from "@/components/DatabaseSizeCard";
 import { PanelLoading } from "@/components/ui/PanelLoading";
 import { AdminCardHeader } from "@/features/admin/components/AdminCardHeader";
@@ -18,6 +19,7 @@ type PasskeyDevice = {
 };
 
 export default function SettingsPage() {
+  const askConfirmation = useConfirmation();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -121,7 +123,7 @@ export default function SettingsPage() {
 
   const handleRevokePasskey = async (id: string) => {
     if (passkeyLoading || revokingPasskeyId) return;
-    if (!confirm("Bạn có chắc chắn muốn thu hồi thiết bị này không?")) return;
+    if (!(await askConfirmation("Bạn có chắc chắn muốn thu hồi thiết bị này không?"))) return;
     setRevokingPasskeyId(id);
     try {
       const res = await fetch(`/api/admin/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" });

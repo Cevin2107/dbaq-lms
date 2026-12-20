@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ClipboardCopy, FileUp, Sparkles, X, Zap } from "lucide-react";
@@ -25,6 +26,7 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
   onClose: () => void;
   onSuccess: (message: string, snapshot?: Question[]) => void;
 }) {
+  const askConfirmation = useConfirmation();
   const [mounted, setMounted] = useState(false);
   const [raw, setRaw] = useState("");
   const [format, setFormat] = useState<PreviewInput["format"]>("json");
@@ -133,9 +135,9 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
     jump("issues", "");
   }
 
-  function close() {
+  async function close() {
     if (inFlight.current || uploading.size) return;
-    if (dirty && !window.confirm("Đóng cửa sổ và bỏ bộ đề chưa lưu?")) return;
+    if (dirty && !(await askConfirmation("Đóng cửa sổ và bỏ bộ đề chưa lưu?"))) return;
     reset();
     onClose();
   }
@@ -184,7 +186,7 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
       jump(needsReview.length ? "issues" : "all", "");
       return;
     }
-    if (questions && edited.current && !window.confirm("Thay dữ liệu sẽ bỏ các chỉnh sửa vừa thực hiện. Tiếp tục?")) return;
+    if (questions && edited.current && !(await askConfirmation("Thay dữ liệu sẽ bỏ các chỉnh sửa vừa thực hiện. Tiếp tục?"))) return;
     rawVersion.current++;
     const request = new AbortController();
     previewRequest.current = request;
@@ -239,13 +241,13 @@ export function AiGeneratorModal({ assignmentId, isOpen, isQuiz, onClose, onSucc
     });
   }, []);
 
-  const remove = useCallback((key: string) => {
-    if (!window.confirm("Bỏ câu hỏi này khỏi bộ đề nhập?")) return;
+  const remove = useCallback(async (key: string) => {
+    if (!(await askConfirmation("Bỏ câu hỏi này khỏi bộ đề nhập?"))) return;
     edited.current = true;
     setQuestions((current) => current?.filter((question) => question.key !== key) ?? null);
     setActivePasteQuestionId(null);
     setError("");
-  }, []);
+  }, [askConfirmation]);
 
   const markReviewed = useCallback((key: string) => {
     edited.current = true;

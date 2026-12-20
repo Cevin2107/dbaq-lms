@@ -1,3 +1,4 @@
+import { useConfirmation } from "@/components/ui/Confirmation";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Settings, Trash2, Save } from "lucide-react";
@@ -12,6 +13,7 @@ interface StudentSettingsModalProps {
 }
 
 export function StudentSettingsModal({ students, onClose, onUpdate, onDelete }: StudentSettingsModalProps) {
+  const askConfirmation = useConfirmation();
   const [mounted, setMounted] = useState(false);
   const initialStudentId = students[0]?.id || "";
   const [selectedId, setSelectedId] = useState(initialStudentId);
@@ -57,9 +59,9 @@ export function StudentSettingsModal({ students, onClose, onUpdate, onDelete }: 
     onUpdate(selectedStudent.id, { name: name.trim(), salary_per_session: salary });
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!selectedStudent) return;
-    if (window.confirm(`Bạn có chắc muốn xóa học sinh "${selectedStudent.name}"?`)) {
+    if ((await askConfirmation(`Bạn có chắc muốn xóa học sinh "${selectedStudent.name}"?`))) {
       onDelete(selectedStudent.id);
     }
   };
