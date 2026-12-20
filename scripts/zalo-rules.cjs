@@ -102,6 +102,12 @@ assert.ok(longList.length <= 2000);
 assert.match(plan(data, defaults, now).reminders.nextWeek, /21\/12\/2026 – 27\/12\/2026/);
 assert.match(plan(data, defaults, now).reminders.nextWeek, /27\/12\/2026 · Chủ nhật/);
 assert.match(logic.weekSchedule([slot], now + 2 * 3600000, false), /20\/12\/2026 · Chủ nhật/);
+const weeklyContact = /\n\n❗ Nếu em muốn đổi giờ học, ngày học[\s\S]*anh Quân để anh biết nhé!$/;
+for (const template of ["week", "currentWeek", "nextWeek"]) {
+  assert.match(plan(data, defaults, now).reminders[template], weeklyContact);
+}
+assert.match(plan(data, defaults, now + 3600000).jobs.find((job) => job.kind === "weekly").text, weeklyContact);
+assert.doesNotMatch(logic.weekSchedule([], now, false), weeklyContact);
 assert.ok(!kinds(now + 3600000).includes("progress"));
 const withSubmissions = { ...mixed, work: [
   { ...work, recentSubmissions: [

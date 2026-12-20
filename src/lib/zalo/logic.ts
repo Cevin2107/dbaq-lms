@@ -94,7 +94,7 @@ export function weekSchedule(slots: Slot[], date: number, nextWeek: boolean) {
     "📅 " + heading,
     dateLabel(monday) + " – " + dateLabel(monday + 6 * day),
     "",
-    ...(rows.length ? rows : ["Mình chưa thấy em có ca học nào trong khoảng thời gian trên.", "Em đăng ký lịch ở đây nhé", "https://dbaq-lms.vercel.app/register-schedule"]),
+    ...(rows.length ? [...rows, "", scheduleChangeNote] : ["Mình chưa thấy em có ca học nào trong khoảng thời gian trên.", "Em đăng ký lịch ở đây nhé", "https://dbaq-lms.vercel.app/register-schedule"]),
   ].join("\n");
 }
 const clock = (time: number) => new Date(time + 7 * hour).toISOString().slice(11, 16);
@@ -275,7 +275,8 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
         " · " +
         s.slots.length +
         " buổi\n" +
-        s.slots.map((x) => dateLabel(monday + (x.day - 2) * day) + " · " + slotText(x)).join("\n"),
+        s.slots.map((x) => dateLabel(monday + (x.day - 2) * day) + " · " + slotText(x)).join("\n") +
+        "\n\n" + scheduleChangeNote,
     );
   if (now < weekAt + 6 * hour && s.work.some((work) => Array.isArray(work.recentSubmissions)))
     add("progress", vn(monday), weekAt + 6 * hour, weeklyProgress(s, now, monday));
@@ -297,7 +298,8 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
     progress: s.work.some((work) => Array.isArray(work.recentSubmissions)) ? weeklyProgress(s, now) : null,
     week: remainingWeek.length
       ? "📅 CÁC CA CÒN LẠI TUẦN NÀY\n\n" +
-        remainingWeek.map(({ at, slot }) => dateLabel(at) + " · " + slotText(slot)).join("\n")
+        remainingWeek.map(({ at, slot }) => dateLabel(at) + " · " + slotText(slot)).join("\n") +
+        "\n\n" + scheduleChangeNote
       : null,
     deadline: datedWork.length
       ? list(datedWork, "⏰ NHẮC HẠN NỘP\nEm ơi, mình nhắc em " + datedWork.length + " bài chưa nộp còn hạn. Em xem hạn ở từng bài để ưu tiên bài gần đến hạn trước nhé!", datedWork.length)
