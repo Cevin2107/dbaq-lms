@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { changes, defaults, labels, limitText, plan, type Payload, type Settings, type Snapshot } from "./logic";
+import { changes, defaults, labels, limitText, plan, studentSettings, type Payload, type Settings, type Snapshot } from "./logic";
 
 export const db = createSupabaseAdmin;
 export function secret(actual: string | null, expected?: string) {
@@ -51,7 +51,7 @@ export async function config() {
   const row = await run(db().from("zalo_config").select("*").single());
   return { ...row, settings: { ...defaults, ...row.settings } as Settings };
 }
-async function snapshot(id: string): Promise<Snapshot | null> {
+export async function snapshot(id: string): Promise<Snapshot | null> {
   return run(db().rpc("zalo_snapshot", { sid: id }));
 }
 type Job = {
@@ -82,9 +82,11 @@ async function render(job: Job, cfg: Settings) {
   if (link.state !== "approved" || (kind !== "reply" && (link.paused || link.opted_out))) return;
   const s = await snapshot(link.student_id);
   if (!s) return;
+  cfg = studentSettings(cfg, link.notifications);
   const current = plan(s, cfg, Date.now());
   if (kind === "reply") return { chat, text: current.reply(p.cmd || "") };
-  if (kind === "manual" || kind === "test") return { chat, text: p.text };
+  if (kind === "manual") return { chat, text: p.text };
+  if (kind === "reminder" && p.template) return { chat, text: current.reminders[p.template] };
   if (!Object.hasOwn(labels, kind) || !cfg[kind as keyof typeof labels]) return;
   if (kind === "changes") {
     if (JSON.stringify(p.after) !== JSON.stringify(s.slots)) return;
@@ -185,7 +187,7 @@ export async function tick(event = false) {
   const links = await run(
     db()
       .from("zalo_links")
-      .select("id,baseline")
+      .select("*")
       .eq("state", "approved")
       .eq("paused", false)
       .eq("opted_out", false),
@@ -193,7 +195,7 @@ export async function tick(event = false) {
   const queue = (links || []).flatMap((link) => {
     const s = link.baseline as Snapshot | null;
     if (!s) return [];
-    return plan(s, c.settings, now)
+    return plan(s, studentSettings(c.settings, link.notifications), now)
       .jobs.filter((j) => !["new", "results"].includes(j.kind))
       .map((j) => ({ dedup: link.id + ":" + j.key, kind: j.kind, link_id: link.id, expires: j.expires }));
   });

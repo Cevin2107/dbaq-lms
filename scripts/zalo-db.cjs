@@ -7,12 +7,17 @@ const one = async (sql) => (await db.query(sql)).rows[0];
 const id = (i) => "11111111-1111-4111-8111-" + String(i).padStart(12, "0");
 (async () => {
   await require("./zalo-fixture.cjs")(db,id);
+  await db.exec(fs.readFileSync("supabase/migrations/20261221000200_zalo_claim_scope.sql", "utf8"));
   const receive = (i, msg, c = "chat") => db.query("select zalo_receive($1,$2,'An',$3)", [String(i), c, msg]);
   for (const [i, msg] of ["hello", "An Minh", "1", "xác nhận", "/diem"].entries()) await receive(i, msg);
   await receive(4, "/diem");
   assert.equal((await one("select count(*) n from zalo_links")).n, 1);
   assert.equal((await one("select count(*) n from zalo_jobs where kind='public'")).n, 5);
-  await db.exec("update zalo_links set state='approved'");
+  await db.exec(fs.readFileSync("supabase/migrations/20261221000300_zalo_approval_permissions.sql", "utf8"));
+  await db.exec(fs.readFileSync("supabase/migrations/20261221000400_zalo_student_notifications.sql", "utf8"));
+  await db.exec("alter role service_role bypassrls");
+  await db.exec("set role service_role;update zalo_links set state='approved' where state='pending';reset role");
+  assert.equal((await one("select state from zalo_links")).state, "approved");
   await assert.rejects(
     db.exec(
       `insert into zalo_links(chat_id,display_name,student_id,state) values('other','Other','${id(1)}','approved')`,
@@ -41,7 +46,14 @@ select zalo_scan(); select zalo_scan();`);
   assert.equal((await snapshot()).work[0].score, null);
   assert.equal(await count("changes"), 2);
   await receive(8, "/stop");
-  assert.ok((await one("select opted_out from zalo_links")).opted_out);
+  assert.equal((await one("select opted_out from zalo_links")).opted_out, false);
+  await db.exec("update zalo_links set paused=true where state='approved'");
+  await receive(9, "/resume");
+  assert.equal((await one("select paused from zalo_links")).paused, true);
+  await db.exec(`update zalo_links set paused=false,notifications='{"changes":false}' where state='approved';
+insert into schedule_registrations(available_schedule_id,student_id) values('${id(6)}','${id(1)}');
+select zalo_scan();`);
+  assert.equal(await count("changes"), 2);
   assert.ok(await one("select * from zalo_claim()"));
   assert.equal(await one("select * from zalo_claim()"), undefined);
   await db.exec("set role anon");

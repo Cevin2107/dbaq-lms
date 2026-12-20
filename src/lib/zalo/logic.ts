@@ -7,6 +7,22 @@ export const labels = {
   lesson: "Nhắc giờ học",
   results: "Điểm đã công bố",
 };
+export type NotificationPreferences = Partial<Record<keyof typeof labels | "empty", boolean>>;
+export const reminderLabels = {
+  homework: "Bài còn chưa nộp",
+  week: "Ca học còn lại tuần này",
+  deadline: "Hạn nộp sắp tới",
+};
+export type Reminder = keyof typeof reminderLabels;
+
+export function studentSettings(settings: Settings, preferences?: NotificationPreferences): Settings {
+  const result = { ...settings };
+  for (const key of [...Object.keys(labels), "empty"] as (keyof NotificationPreferences)[]) {
+    result[key] = settings[key] && preferences?.[key] !== false;
+  }
+  return result;
+}
+
 export const defaults = {
   new: true,
   daily: true,
@@ -35,6 +51,7 @@ export type Work = {
 export type Snapshot = { name: string; slots: Slot[]; work: Work[] };
 export type Payload = Partial<Work> & {
   cmd?: string;
+  template?: Reminder;
   text?: string;
   before?: Slot[];
   after?: Slot[];
@@ -51,7 +68,7 @@ const slotText = (s: Slot) =>
   (s.day === 8 ? "Chủ nhật" : "Thứ " + s.day) + " · " + s.start + "–" + s.end + " · " + s.name;
 const clock = (time: number) => new Date(time + 7 * hour).toISOString().slice(11, 16);
 const help =
-  "Chào em! Trợ lý ĐBAQ LMS hỗ trợ các lệnh sau\n/baitap · Bài chưa làm\n/deadline · Hạn nộp\n/lichhoc · Lịch học\n/diem · Kết quả\n/thongke · Tiến độ\n/profile · Tài khoản\n/stop · Tắt nhắc\n/resume · Bật nhắc";
+  "Chào em! Trợ lý ĐBAQ LMS hỗ trợ các lệnh sau\n/baitap · Bài chưa làm\n/deadline · Hạn nộp\n/lichhoc · Lịch học\n/diem · Kết quả\n/thongke · Tiến độ\n/profile · Tài khoản";
 
 export function plan(s: Snapshot, cfg: Settings, now: number) {
   const jobs: { kind: string; key: string; expires: string; text: string }[] = [];
@@ -139,11 +156,20 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
     diem: "KẾT QUẢ ĐÃ CÔNG BỐ\n" + (scores.map(scoreLine).join("\n") || "Chưa có điểm đã xác minh."),
     thongke: "Em đã hoàn thành " + (s.work.length - open.length) + "/" + s.work.length + " bài được giao.",
     profile: "Tài khoản đã liên kết · " + s.name,
-    stop: "Đã tắt thông báo tự động.",
-    resume: "Đã ghi nhận yêu cầu bật lại thông báo.",
+  };
+  const remainingWeek = slots.filter(({ at }) => at < midnight + (8 - wd) * day);
+  const upcomingWork = open.filter((w) => w.due && Date.parse(w.due) > now && Date.parse(w.due) <= now + 7 * day);
+  const reminders: Record<Reminder, string | null> = {
+    homework: open.length ? summary : null,
+    week: remainingWeek.length
+      ? "📅 CÁC CA CÒN LẠI TUẦN NÀY\n" +
+        remainingWeek.map(({ at, slot }) => dateLabel(at) + " · " + slotText(slot)).join("\n")
+      : null,
+    deadline: upcomingWork.length ? "⏰ HẠN NỘP TRONG 7 NGÀY TỚI\n" + list(upcomingWork) : null,
   };
   return {
     jobs,
+    reminders,
     reply: (cmd: string) => {
       const key = cmd
         .normalize("NFD")

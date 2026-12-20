@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { Button } from "@/components/ui/Button";
 import { PanelLoading } from "@/components/ui/PanelLoading";
-import { labels, type Settings } from "@/lib/zalo/logic";
+import { labels, reminderLabels, type NotificationPreferences, type Reminder, type Settings } from "@/lib/zalo/logic";
 
 type LinkRow = {
   id: string;
@@ -15,6 +15,7 @@ type LinkRow = {
   created_at: string;
   paused: boolean;
   opted_out: boolean;
+  notifications: NotificationPreferences;
 };
 type Job = {
   id: string;
@@ -59,7 +60,8 @@ const status: Record<string, string> = {
 const kinds: Record<string, string> = {
   ...labels,
   manual: "Thủ công",
-  test: "Gửi thử",
+  test: "Tin thử cũ",
+  reminder: "Nhắc theo yêu cầu",
   reply: "Trả lời",
   public: "Đăng ký",
   decision: "Duyệt liên kết",
@@ -82,6 +84,8 @@ export default function ZaloAdmin() {
   const [search, setSearch] = useState("");
   const [ids, setIds] = useState<string[]>([]);
   const [text, setText] = useState("");
+  const [template, setTemplate] = useState<Reminder | "">("");
+  const [previews, setPreviews] = useState<{ id: string; text: string | null }[]>([]);
   const [batch, setBatch] = useState("");
   const [recipient, setRecipient] = useState("");
   const [draft, setDraft] = useState<Data["c"]>();
@@ -109,9 +113,14 @@ export default function ZaloAdmin() {
         });
         const result = await r.json();
         if (!r.ok) throw Error(result.error);
+        if (action === "preview-reminder") {
+          setPreviews(result.messages);
+          setBatch(crypto.randomUUID());
+          return;
+        }
         if (["register", "check"].includes(action)) setConnection(result.message);
         else setMessage(result.message);
-        if (action === "manual") {
+        if (action === "manual" || action === "reminder") {
           setBatch("");
           setIds([]);
           setText("");
@@ -324,19 +333,6 @@ export default function ZaloAdmin() {
                       {l.paused ? "Tiếp tục" : "Tạm dừng"}
                     </Button>
                     <Button
-                      variant="outline"
-                      disabled={!canSend || l.paused || l.opted_out}
-                      onClick={() =>
-                        act(
-                          "test",
-                          { ids: [l.id], batch: crypto.randomUUID(), confirm: true },
-                          "Gửi tin thử tới " + name(l) + "?",
-                        )
-                      }
-                    >
-                      Gửi thử
-                    </Button>
-                    <Button
                       variant="destructive"
                       onClick={() => act("revoke", { id: l.id }, "Hủy liên kết của " + name(l) + "?")}
                     >
@@ -354,6 +350,31 @@ export default function ZaloAdmin() {
                   Lịch sử
                 </Button>
               </div>
+              {l.state === "approved" && (
+                <details className="w-full rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
+                  <summary className="cursor-pointer font-medium">Cài đặt thông báo</summary>
+                  <form className="mt-3 space-y-3" onSubmit={(e) => {
+                    e.preventDefault();
+                    const fields = new FormData(e.currentTarget);
+                    const notifications = Object.fromEntries(
+                      Object.keys({ ...labels, empty: true }).map((key) => [key, fields.has(key)]),
+                    );
+                    void act("student-settings", { id: l.id, notifications });
+                  }}>
+                    <p className="text-sm">Chỉ gửi những mục được bật ở cả đây và tab Thông báo.</p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {(Object.entries({ ...labels, empty: "Gửi tổng hợp khi đã hoàn thành hết" }) as
+                        [keyof NotificationPreferences, string][]).map(([key, label]) => (
+                        <label key={key} className="flex items-center gap-2 text-sm">
+                          <input name={key} type="checkbox" defaultChecked={l.notifications?.[key] !== false} />
+                          {label}{!data.c.settings[key] && " · Đang tắt toàn hệ thống"}
+                        </label>
+                      ))}
+                    </div>
+                    <Button type="submit" variant="brand" loading={busy}>Lưu thông báo</Button>
+                  </form>
+                </details>
+              )}
             </div>
           ))}
         </section>
@@ -469,6 +490,7 @@ export default function ZaloAdmin() {
                 <label className="flex gap-3 py-2" key={l.id}>
                   <input
                     type="checkbox"
+                    disabled={busy}
                     checked={ids.includes(l.id)}
                     onChange={(e) => {
                       setBatch("");
@@ -479,49 +501,45 @@ export default function ZaloAdmin() {
                 </label>
               ))}
           </div>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setText("Chào em! Em nhớ kiểm tra lịch học trên ĐBAQ LMS trước buổi học nhé.");
-              setBatch("");
-            }}
-          >
-            Dùng mẫu nhắc lịch
-          </Button>
-          <textarea
-            className={field}
-            rows={4}
-            placeholder="Soạn nội dung"
-            maxLength={2000}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              setBatch("");
-            }}
-          />
+          <label className="block space-y-2 text-sm font-medium">
+            <span>Loại tin nhắn</span>
+            <select className={field} value={template} disabled={busy}
+              onChange={(e) => { setTemplate(e.target.value as Reminder | ""); setBatch(""); }}>
+              <option value="">Soạn tin nhắn</option>
+              {Object.entries(reminderLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          {!template && (
+            <textarea className={field} rows={4} placeholder="Soạn nội dung" maxLength={2000}
+              value={text} onChange={(e) => { setText(e.target.value); setBatch(""); }} />
+          )}
           {!batch ? (
-            <Button
-              variant="brand"
-              disabled={!selected.length || !text.trim()}
-              onClick={() => setBatch(crypto.randomUUID())}
-            >
+            <Button variant="brand" loading={busy}
+              disabled={!selected.length || (!template && !text.trim())}
+              onClick={() => template ? act("preview-reminder", { ids, template }) : setBatch(crypto.randomUUID())}>
               Xem trước · {selected.length} người
             </Button>
           ) : (
             <>
-              <p>{selected.map((l) => name(l) + " · " + l.student_id.slice(0, 6)).join(", ")}</p>
-              <p className="whitespace-pre-wrap break-words rounded-2xl bg-blue-50 p-4 dark:bg-blue-950">{text}</p>
-              <Button
-                variant="brand"
-                disabled={busy || !canSend}
-                onClick={() =>
-                  act(
-                    "manual",
-                    { ids, text, batch, confirm: true },
-                    "Gửi cho " + selected.length + " học sinh đã chọn?",
-                  )
-                }
-              >
+              {template ? previews.map((preview) => (
+                <div key={preview.id} className="rounded-2xl bg-blue-50 p-4 dark:bg-blue-950">
+                  <p className="font-medium">{name(links.find((l) => l.id === preview.id))}</p>
+                  <p className="whitespace-pre-wrap break-words">{preview.text ?? "Không có nội dung cần nhắc"}</p>
+                </div>
+              )) : (
+                <>
+                  <p>{selected.map((l) => name(l) + " · " + l.student_id.slice(0, 6)).join(", ")}</p>
+                  <p className="whitespace-pre-wrap break-words rounded-2xl bg-blue-50 p-4 dark:bg-blue-950">{text}</p>
+                </>
+              )}
+              <Button variant="brand"
+                disabled={busy || !canSend || (!!template && !previews.some((p) => p.text))}
+                onClick={() => {
+                  const recipients = template ? previews.filter((p) => p.text).map((p) => p.id) : ids;
+                  return act(template ? "reminder" : "manual",
+                    { ids: recipients, template, text, batch, confirm: true },
+                    "Gửi cho " + recipients.length + " học sinh đã chọn?");
+                }}>
                 Xác nhận gửi
               </Button>
             </>

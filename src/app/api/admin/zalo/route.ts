@@ -1,22 +1,24 @@
 import { after } from "next/server";
 import { checkAdminAuth } from "@/lib/adminAuth";
-import { bot, config, db, drain, live, run, webhookUrl } from "@/lib/zalo/server";
-import { defaults, labels } from "@/lib/zalo/logic";
+import { bot, config, db, drain, live, run, snapshot, webhookUrl } from "@/lib/zalo/server";
+import { defaults, labels, limitText, plan, reminderLabels, type Reminder } from "@/lib/zalo/logic";
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
+async function listLinks() {
+  const fields = "id,display_name,student_id,state,created_at,approved_at,paused,opted_out,student_profiles(full_name)";
+  const query = (select: string) => db().from("zalo_links").select(select).order("created_at", { ascending: false });
+  const result = await query(fields + ",notifications");
+  // Git deployment can finish before the database migration is applied.
+  if (result.error?.code === "42703") return run(query(fields));
+  return run(Promise.resolve(result));
+}
+
 export async function GET() {
   if (!(await checkAdminAuth())) return fail("Cần đăng nhập", 401);
   try {
     const [c, links, jobs, counts] = await Promise.all([
       config(),
-      run(
-        db()
-          .from("zalo_links")
-          .select(
-            "id,display_name,student_id,state,created_at,approved_at,paused,opted_out,student_profiles(full_name)",
-          )
-          .order("created_at", { ascending: false }),
-      ),
+      listLinks(),
       run(
         db()
           .from("zalo_jobs")
@@ -113,43 +115,48 @@ export async function POST(req: Request) {
         .maybeSingle();
       if (r.error || !r.data)
         return fail("Liên kết xung đột hoặc đã thay đổi. Kiểm tra lại trước khi duyệt.", 409);
-    } else if (action === "manual" || action === "test") {
-      if (!live() || !(await config()).enabled || body.confirm !== true)
+    } else if (action === "student-settings") {
+      const preferences = body.notifications;
+      const keys = { ...labels, empty: true };
+      if (!preferences || Array.isArray(preferences) || typeof preferences !== "object" ||
+          Object.entries(preferences).some(([key, value]) => !Object.hasOwn(keys, key) || typeof value !== "boolean"))
+        return fail("Cài đặt thông báo không hợp lệ.");
+      const row = await run(db().from("zalo_links").update({ notifications: preferences })
+        .eq("id", body.id).eq("state", "approved").select("id").maybeSingle());
+      if (!row) return fail("Liên kết không còn hiệu lực.", 409);
+    } else if (action === "manual" || action === "reminder" || action === "preview-reminder") {
+      const c = await config();
+      const preview = action === "preview-reminder";
+      if (!preview && (!live() || !c.enabled || body.confirm !== true))
         return fail("Đang tắt gửi hoặc thiếu xác nhận.");
-      const text = action === "test" ? "Đây là tin nhắn thử từ trợ lý ĐBAQ LMS." : body.text?.trim();
+      const text = typeof body.text === "string" ? body.text.trim() : "";
+      const template: Reminder = body.template;
       if (
-        !Array.isArray(body.ids) ||
-        !body.ids.length ||
-        body.ids.length > 100 ||
-        typeof text !== "string" ||
-        !text ||
-        text.length > 2000 ||
-        !/^[a-f0-9-]{36}$/.test(body.batch)
-      )
-        return fail("Kiểm tra nội dung và người nhận.");
+        !Array.isArray(body.ids) || !body.ids.length || body.ids.length > 100 ||
+        (!preview && (typeof body.batch !== "string" || !/^[a-f0-9-]{36}$/.test(body.batch))) ||
+        (action === "manual" ? !text || text.length > 2000 : !Object.hasOwn(reminderLabels, template))
+      ) return fail("Kiểm tra nội dung và người nhận.");
       const links = await run(
-        db()
-          .from("zalo_links")
-          .select("id")
-          .eq("state", "approved")
-          .eq("paused", false)
-          .eq("opted_out", false)
-          .in("id", body.ids),
+        db().from("zalo_links").select("id,student_id")
+          .eq("state", "approved").eq("paused", false).eq("opted_out", false).in("id", body.ids),
       );
       if (!links || links.length !== body.ids.length) return fail("Danh sách nhận đã thay đổi.", 409);
-      await run(
-        db()
-          .from("zalo_jobs")
-          .upsert(
-            links.map((l) => ({
-              link_id: l.id,
-              kind: action,
-              payload: { text },
-              dedup: action + ":" + body.batch + ":" + l.id,
-            })),
-            { onConflict: "dedup", ignoreDuplicates: true },
-          ),
-      );
+      const now = Date.now();
+      const messages = [];
+      for (const link of links) {
+        const student = action === "manual" ? null : await snapshot(link.student_id);
+        const content = action === "manual" ? text : student && plan(student, c.settings, now).reminders[template];
+        messages.push({ id: link.id, text: content ? limitText(content) : null });
+      }
+      if (preview) return Response.json({ messages });
+      const jobs = messages.filter((m) => m.text).map((m) => ({
+        link_id: m.id,
+        kind: action,
+        payload: action === "manual" ? { text } : { template },
+        dedup: action + ":" + body.batch + ":" + m.id,
+      }));
+      if (!jobs.length) return fail("Không có nội dung phù hợp để gửi.");
+      await run(db().from("zalo_jobs").upsert(jobs, { onConflict: "dedup", ignoreDuplicates: true }));
     } else if (action === "retry") {
       const row = await run(
         db()
@@ -166,7 +173,7 @@ export async function POST(req: Request) {
     } else return fail("Thao tác không hợp lệ");
     after(() => drain());
     return Response.json({
-      message: ["manual", "test"].includes(action) ? "Đã xếp hàng. Xem kết quả trong Lịch sử." : "Đã cập nhật.",
+      message: ["manual", "reminder"].includes(action) ? "Đã xếp hàng. Xem kết quả trong Lịch sử." : "Đã cập nhật.",
     });
   } catch {
     return fail("Thao tác chưa hoàn tất. Hãy tải lại để kiểm tra.", 500);

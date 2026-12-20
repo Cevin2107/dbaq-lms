@@ -60,6 +60,13 @@ assert.match(changes([slot], []), /Bỏ ca/);
 assert.ok(limitText("🙂".repeat(1500)).length <= 2000);
 assert.match(plan(data, defaults, now).reply("lịch học"), /Ca tối/);
 assert.match(plan(data, defaults, now).reply("bài tập"), /example.test/);
+assert.match(plan(data, defaults, now).reminders.week, /Ca tối/);
+assert.equal(plan(data, defaults, now + 3600000).reminders.week, null);
+assert.equal(plan({ ...data, work: [{ ...work, done: true }] }, defaults, now).reminders.homework, null);
+assert.match(plan(data, defaults, now).reminders.deadline, /Toán/);
+assert.equal(logic.studentSettings(defaults, { daily: false }).daily, false);
+assert.equal(logic.studentSettings(defaults, { results: true }).results, false);
+assert.doesNotMatch(plan(data, defaults, now).reply("/help"), /\/stop|\/resume/);
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,
