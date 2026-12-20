@@ -474,6 +474,8 @@ export default function ZaloAdmin() {
                   onChange={(e) => update({ hours: e.target.value })} />
                 <span className="text-xs text-slate-600 dark:text-slate-300">Ví dụ 24,6 để đặt hai mốc nhắc.</span>
               </label>
+              {notificationToggle("overdue")}
+              {notificationToggle("extension")}
             </fieldset>
             <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5">
               <legend className="px-2 font-semibold">Lịch học</legend>

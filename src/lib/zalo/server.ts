@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { changes, defaults, labels, limitText, plan, studentSettings, weekSchedule, type Payload, type Settings, type Snapshot } from "./logic";
+import { changes, defaults, extensionMessage, labels, limitText, plan, studentSettings, weekSchedule, type Payload, type Settings, type Snapshot } from "./logic";
 
 export const db = createSupabaseAdmin;
 export function secret(actual: string | null, expected?: string) {
@@ -95,6 +95,11 @@ async function render(job: Job, cfg: Settings) {
   if (kind === "changes") {
     if (JSON.stringify(p.after) !== JSON.stringify(s.slots)) return;
     return { chat, text: changes(p.before || [], s.slots) };
+  }
+  if (kind === "extension") {
+    const work = s.work.find((item) => item.id === p.id && item.due && p.due &&
+      Date.parse(item.due) === Date.parse(p.due));
+    return work ? { chat, text: extensionMessage(work, Date.now()) } : undefined;
   }
   if (kind === "results" && !s.work.some((w) => w.id === p.id && w.score === p.score)) return;
   const wanted = kind === "new" || kind === "results" ? kind + ":" + p.id : job.dedup.slice(link.id.length + 1);

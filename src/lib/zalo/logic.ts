@@ -2,6 +2,8 @@ export const labels = {
   new: "Bài tập mới",
   daily: "Tổng hợp bài tập",
   deadline: "Nhắc hạn nộp",
+  overdue: "Bài tập đã hết hạn",
+  extension: "Bài tập được gia hạn",
   weekly: "Lịch tuần tới",
   changes: "Thay đổi lịch",
   lesson: "Nhắc giờ học",
@@ -29,6 +31,8 @@ export const defaults = {
   new: true,
   daily: true,
   deadline: true,
+  overdue: true,
+  extension: true,
   weekly: true,
   changes: true,
   lesson: true,
@@ -85,6 +89,30 @@ const clock = (time: number) => new Date(time + 7 * hour).toISOString().slice(11
 const help =
   "Chào em! Mình là trợ lý ĐBAQ LMS. Em nhắn một trong các lệnh dưới đây để mình hỗ trợ nhé!\n/baitap · Bài chưa làm\n/lichhoc · Lịch học\n/diem · Kết quả\n/thongke · Tiến độ\n/profile · Tài khoản";
 
+function timeRemaining(ms: number) {
+  const minutes = Math.max(1, Math.ceil(ms / minute));
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return [hours ? hours + " giờ" : "", remainder ? remainder + " phút" : ""].filter(Boolean).join(" ");
+}
+
+export function extensionMessage(work: Work, now: number) {
+  const due = work.due ? Date.parse(work.due) : 0;
+  if (work.done || !Number.isFinite(due) || due <= now) return;
+  const root = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "https://dbaq-lms.vercel.app";
+  return [
+    "🗓️ BÀI TẬP ĐƯỢC GIA HẠN",
+    "",
+    "🔷 " + work.title,
+    "🕒 Hạn mới: " + clock(due) + " " + dateLabel(due),
+    "",
+    "Em ơi, bài này còn " + timeRemaining(due - now) + " để hoàn thành. Em tranh thủ làm bài để ôn lại kiến thức nhé!",
+    "",
+    "👉 Mở bài tập",
+    root + "/assignments/" + work.id + "/start",
+  ].join("\n");
+}
+
 export function plan(s: Snapshot, cfg: Settings, now: number) {
   const jobs: { kind: string; key: string; expires: string; text: string }[] = [];
   const add = (kind: keyof typeof labels, key: string, end: number, text: string) => {
@@ -133,8 +161,21 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
   const summary = list(open, "📚 BÀI TẬP CỦA EM\nChào " + s.name + "! Em còn " + open.length + " bài có thể làm.");
   if (now >= daily && (open.length || cfg.empty))
     add("daily", today, Math.min(daily + 3 * hour, midnight + day), summary);
+  for (const work of s.work) {
+    if (work.done || !work.due) continue;
+    const due = Date.parse(work.due);
+    if (!Number.isFinite(due) || due > now) continue;
+    add("overdue", work.id + ":" + due, due + 6 * hour, [
+      "⌛ BÀI TẬP ĐÃ HẾT HẠN",
+      "",
+      "🔷 " + work.title,
+      "🕒 Hạn nộp: " + clock(due) + " " + dateLabel(due),
+      "",
+      "Em ơi, bài này đã hết hạn mà mình chưa thấy em nộp. Em có thể phải chịu phạt theo quy định của lớp. Nếu cần thêm thời gian, em nhắn gia sư để xin gia hạn nhé!",
+    ].join("\n"));
+  }
   for (const w of open) {
-    add("new", w.id, now + day, "📚 BÀI TẬP MỚI\n\n" + workLine(w, true));
+    add("new", w.id, now + day, "📚 BÀI TẬP MỚI\nEm ơi, mình có bài mới cho em luyện tập nhé!\n\n" + workLine(w, true));
     if (!w.due) continue;
     const due = Date.parse(w.due);
     for (const h of cfg.hours
@@ -144,19 +185,22 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
       const at = due - h * hour;
       if (now < at) continue;
       if (!cfg.daily || Math.abs(at - daily) > 30 * minute || due <= daily)
-        add("deadline", w.id + ":" + due + ":" + h, Math.min(due, at + hour), "⏰ NHẮC HẠN NỘP\n\n" + workLine(w, true));
+        add("deadline", w.id + ":" + due + ":" + h, Math.min(due, at + hour), "⏰ NHẮC HẠN NỘP\n\n" +
+          "Em ơi, bài này còn " + timeRemaining(due - now) +
+          " để hoàn thành. Em tranh thủ làm bài để ôn lại kiến thức trước buổi học nhé!\n\n" +
+          workLine(w, true));
       break;
     }
   }
   const scores = s.work.filter((w) => w.score != null);
   const scoreLine = (w: Work) => w.title + " · " + w.score + "/10";
-  for (const w of scores) add("results", w.id, now + day, "📊 ĐIỂM ĐÃ CÔNG BỐ\n\n🔷 " + w.title + "\nĐiểm của em: " + w.score + "/10");
+  for (const w of scores) add("results", w.id, now + day, "📊 ĐIỂM ĐÃ CÔNG BỐ\nEm ơi, bài này đã có điểm rồi nhé!\n\n🔷 " + w.title + "\nĐiểm của em: " + w.score + "/10");
   const slots = s.slots
     .map((slot) => {
       let at = start(today, slot.start) + (slot.day - 1 - wd) * day;
       if (at <= now) at += 7 * day;
       if (at - now <= cfg.minutes * minute)
-        add("lesson", String(at), at, "⏰ SẮP ĐẾN GIỜ HỌC\n\n🔷 " + slot.name + "\n" + dateLabel(at) + " · " + slot.start + "–" + slot.end);
+        add("lesson", String(at), at, "⏰ SẮP ĐẾN GIỜ HỌC\nEm ơi, mình nhắc em chuẩn bị cho buổi học nhé!\n\n🔷 " + slot.name + "\n" + dateLabel(at) + " · " + slot.start + "–" + slot.end);
       return { at, slot };
     })
     .sort((a, b) => a.at - b.at);
@@ -210,7 +254,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
         remainingWeek.map(({ at, slot }) => dateLabel(at) + " · " + slotText(slot)).join("\n")
       : null,
     deadline: datedWork.length
-      ? list(datedWork, "⏰ NHẮC HẠN NỘP\nMình nhắc em " + datedWork.length + " bài chưa nộp còn hạn nhé!", datedWork.length)
+      ? list(datedWork, "⏰ NHẮC HẠN NỘP\nEm ơi, mình nhắc em " + datedWork.length + " bài chưa nộp còn hạn. Em tranh thủ làm để ôn lại bài nhé!", datedWork.length)
       : null,
   };
   return {
@@ -231,7 +275,7 @@ export function changes(before: Slot[], after: Slot[]) {
   const removed = old.filter((x) => !current.includes(x)),
     added = current.filter((x) => !old.includes(x));
   return removed.length || added.length
-    ? ["📅 LỊCH HỌC THAY ĐỔI", ...(removed.length ? ["", "🔷 CA ĐÃ BỎ", ...removed] : []), ...(added.length ? ["", "🔷 CA ĐÃ THÊM", ...added] : [])].join(
+    ? ["📅 LỊCH HỌC THAY ĐỔI", "Em ơi, mình báo em một vài thay đổi trong lịch học nhé!", ...(removed.length ? ["", "🔷 CA ĐÃ BỎ", ...removed] : []), ...(added.length ? ["", "🔷 CA ĐÃ THÊM", ...added] : [])].join(
         "\n",
       )
     : null;

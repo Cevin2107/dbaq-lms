@@ -110,16 +110,23 @@ assert.ok(!plan(data, logic.studentSettings({ ...defaults, progress: true }, { p
 assert.ok(!kinds(now + 3600000, { progress: true }, { ...data, work: [] }).includes("progress"));
 assert.match(longList, /🔷 CÓ HẠN NỘP[\s\S]*🔷 KHÔNG CÓ HẠN NỘP/);
 const newWorkText = mixedPlan.jobs.find((job) => job.key === "new:a").text;
-assert.match(newWorkText, /BÀI TẬP MỚI\n\n🔷 Toán\n📘 Môn: Toán/);
+assert.match(newWorkText, /BÀI TẬP MỚI[\s\S]*🔷 Toán\n📘 Môn: Toán/);
 assert.match(newWorkText, /👉 Mở bài tập\nhttps:\/\/example\.test/);
 const deadlineText = plan(data, { ...defaults, daily: false }, now).jobs.find((job) => job.kind === "deadline").text;
-assert.match(deadlineText, /NHẮC HẠN NỘP\n\n🔷 Toán\n/);
+assert.match(deadlineText, /NHẮC HẠN NỘP[\s\S]*còn 24 giờ[\s\S]*🔷 Toán/);
 const allDeadlines = plan({
   ...mixed,
   work: [{ ...work, title: "Hạn xa", due: new Date(now + 15 * 86400000).toISOString() }, ...mixed.work],
 }, defaults, now).reminders.deadline;
 assert.match(allDeadlines, /NHẮC HẠN NỘP[\s\S]*🔷 CÓ HẠN NỘP[\s\S]*0️⃣1️⃣ Toán[\s\S]*0️⃣2️⃣ Hạn xa/);
 assert.doesNotMatch(allDeadlines, /Không hạn|Bài cũ|Bài đã nộp/);
+const overdueWork = { ...work, due: new Date(now - 60_000).toISOString() };
+const overdue = plan({ ...data, work: [overdueWork] }, defaults, now).jobs.find((job) => job.kind === "overdue");
+assert.match(overdue.text, /xin gia hạn/);
+assert.ok(!kinds(now + 6 * 3600000, {}, { ...data, work: [overdueWork] }).includes("overdue"));
+assert.ok(!kinds(now, {}, { ...data, work: [{ ...overdueWork, done: true }] }).includes("overdue"));
+assert.match(logic.extensionMessage(work, now), /Hạn mới:[\s\S]*24 giờ/);
+assert.equal(logic.extensionMessage(overdueWork, now), undefined);
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,
