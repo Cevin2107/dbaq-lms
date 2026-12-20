@@ -8,10 +8,12 @@ import { getActualQuestions } from "@/lib/utils";
 import { TabSwitchWarning } from "@/components/TabSwitchWarning";
 import { useExitTracker } from "@/features/assignments/hooks/useExitTracker";
 import { AutoSaveIndicator } from "@/components/AutoSaveIndicator";
-import { Clock, Moon, Sun } from "lucide-react";
+import { ClipboardCheck, Clock, Moon, Sun } from "lucide-react";
 import { createClient } from "@supabase/supabase-js";
 import { AssignmentQuestion } from "@/components/AssignmentQuestion";
 import { useTheme } from "@/providers/ThemeProvider";
+import { DialogActions, SystemDialog } from "@/components/ui/Confirmation";
+import { Button } from "@/components/ui/Button";
 import { Footer } from "@/components/Footer";
 import { ExitWorkDialog } from "@/features/assignments/components/ExitWorkDialog";
 import { useExitWork } from "@/features/assignments/hooks/useExitWork";
@@ -464,54 +466,26 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
         onClose={exitWork.close} onExit={(save) => { void exitWork.exit(save); }} />}
 
       {showSubmitConfirm && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-md" onClick={() => setShowSubmitConfirm(false)} />
-          <div className={clsx("relative z-10 w-full max-w-sm rounded-[2rem] p-6 shadow-[0_8px_32px_rgba(0,0,0,0.12)] animate-in zoom-in-95 duration-200 border", isDark ? "bg-[#1d1d1f] border-white/5" : "bg-white/90 backdrop-blur-xl border-black/5")}>
-            <div className="mb-6 flex flex-col items-center text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-blue-500/20 text-[#0066cc] dark:text-blue-400 mb-4 ring-8 ring-blue-500/10">
-                <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
-                </svg>
-              </div>
-              <h3 className={clsx("text-[19px] font-bold tracking-[-0.01em] mb-1", isDark ? "text-white" : "text-slate-900")}>Nộp bài tập?</h3>
-              <p className={clsx("text-[15px] mb-3", isDark ? "text-slate-400" : "text-slate-500")}>
-                Bạn có chắc chắn muốn nộp bài không? Hành động này không thể hoàn tác.
-              </p>
-              
-              <div className={clsx("rounded-2xl p-3 w-full text-[13px] font-semibold text-center", isDark ? "bg-slate-800" : "bg-slate-50")}>
-                <p className={isDark ? "text-slate-300" : "text-slate-700"}>
-                  Đã làm: {answeredCount}/{nonSectionQuestions.length} câu
-                </p>
-                {answeredCount < nonSectionQuestions.length && (
-                  <p className="text-rose-500 mt-1.5 font-bold">
-                    ⚠️ Còn {nonSectionQuestions.length - answeredCount} câu chưa hoàn thành!
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="space-y-3">
-              <button 
-                onClick={() => {
-                  setShowSubmitConfirm(false);
-                  void handleSubmit();
-                }} 
-                disabled={waitingForImages || submitting}
-                className="w-full rounded-full bg-[#0066cc] hover:bg-[#005bb5] px-4 py-3.5 text-[15px] font-bold text-white transition-all shadow-sm hover:shadow-md active:scale-[0.98]"
-              >
-                Xác nhận nộp bài
-              </button>
-              <button 
-                onClick={() => {
-                  setShowSubmitConfirm(false);
-                  if (firstUnanswered) scrollToQuestion(firstUnanswered.id);
-                }}
-                className={clsx("w-full rounded-full px-4 py-3.5 text-[15px] font-bold transition-all active:scale-[0.98]", isDark ? "text-slate-400 hover:text-white hover:bg-white/10" : "text-slate-500 hover:text-slate-800 hover:bg-slate-100")}
-              >
-                {firstUnanswered ? "Xem câu chưa hoàn thành" : "Tiếp tục kiểm tra bài"}
-              </button>
-            </div>
+        <SystemDialog title="Nộp bài tập?" icon={<ClipboardCheck />} dismissOnBackdrop
+          description="Sau khi nộp, bạn sẽ không thể sửa câu trả lời."
+          onClose={() => setShowSubmitConfirm(false)}
+          footer={<DialogActions
+            secondary={<Button type="button" variant="outline" autoFocus onClick={() => {
+              setShowSubmitConfirm(false);
+              if (firstUnanswered) scrollToQuestion(firstUnanswered.id);
+            }}>{firstUnanswered ? "Xem câu chưa làm" : "Kiểm tra lại"}</Button>}
+            primary={<Button type="button" variant="brand" disabled={waitingForImages || submitting} onClick={() => {
+              setShowSubmitConfirm(false);
+              void handleSubmit();
+            }}>Xác nhận nộp bài</Button>}
+          />}>
+          <div className="rounded-2xl bg-slate-50 p-3 text-sm dark:bg-white/5">
+            <p className="font-semibold">Đã làm {answeredCount}/{nonSectionQuestions.length} câu</p>
+            {answeredCount < nonSectionQuestions.length && (
+              <p className="mt-1 text-amber-800 dark:text-amber-300">Còn {nonSectionQuestions.length - answeredCount} câu chưa hoàn thành.</p>
+            )}
           </div>
-        </div>
+        </SystemDialog>
       )}
 
       <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 md:px-8 py-6 sm:py-8 lg:py-10">

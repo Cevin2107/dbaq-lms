@@ -2,7 +2,7 @@
 
 import { TimeField24 } from "@/components/ui/DateTimeField24";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SystemDialog, useConfirmation } from "@/components/ui/Confirmation";
+import { DialogActions, SystemDialog, useConfirmation } from "@/components/ui/Confirmation";
 import { useToast } from "@/components/ui/Toast";
 import { Activity, ArrowUpRight, Bell, CircleAlert, History, LayoutDashboard, Link2, Send, Settings2 } from "lucide-react";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
@@ -736,19 +736,18 @@ export default function ZaloAdmin() {
         </section>
       )}
       {resendPreview && (
-        <SystemDialog title="Xem trước tin gửi lại" onClose={() => { if (!busy) setResendPreview(undefined); }}>
-          <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
-            Người nhận: {name(links.find((link) => link.id === jobs.find((job) => job.id === resendPreview.id)?.link_id))}
-          </p>
+        <SystemDialog title="Xem trước tin gửi lại" icon={<Send />}
+          description={"Người nhận: " + name(links.find((link) => link.id === jobs.find((job) => job.id === resendPreview.id)?.link_id))}
+          onClose={() => { if (!busy) setResendPreview(undefined); }}
+          footer={<DialogActions
+            secondary={<Button type="button" variant="outline" disabled={busy} autoFocus onClick={() => setResendPreview(undefined)}>Hủy</Button>}
+            primary={<Button type="button" variant="brand" loading={busy} disabled={!canSend}
+              onClick={() => act("resend", { id: resendPreview.id, batch: resendPreview.batch })}>Gửi tin</Button>}
+          />}>
           <p className="whitespace-pre-wrap break-words rounded-2xl bg-blue-50 p-4 text-sm dark:bg-blue-950">
             {resendPreview.text}
           </p>
           {resendError && <p role="alert" className="mt-3 text-sm text-rose-700 dark:text-rose-300">{resendError}</p>}
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <Button variant="outline" disabled={busy} onClick={() => setResendPreview(undefined)}>Hủy</Button>
-            <Button variant="brand" loading={busy} disabled={!canSend}
-              onClick={() => act("resend", { id: resendPreview.id, batch: resendPreview.batch })}>Gửi tin</Button>
-          </div>
         </SystemDialog>
       )}
     </div>

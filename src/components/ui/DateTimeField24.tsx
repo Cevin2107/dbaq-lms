@@ -2,7 +2,7 @@
 
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { SystemDialog } from "@/components/ui/Confirmation";
+import { DialogActions, SystemDialog } from "@/components/ui/Confirmation";
 import { vietnamDateTimeFieldValue } from "@/lib/vietnamDateTime";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -77,7 +77,12 @@ export function DateTimeField24({ value, onChange, name, label, className }: {
         <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-[#0066cc] dark:text-blue-300" />
       </button>
       {draft && (
-        <SystemDialog title={"Chọn " + label.toLowerCase()} onClose={() => setDraft(undefined)}>
+        <SystemDialog title={"Chọn " + label.toLowerCase()} icon={<CalendarDays />} onClose={() => setDraft(undefined)}
+          footer={<DialogActions
+            secondary={<Button type="button" variant="outline" onClick={() => setDraft(undefined)}>Hủy</Button>}
+            primary={<Button type="button" variant="brand" onClick={() => apply(draft.date + "T" + draft.time)}>Áp dụng</Button>}
+            extra={date && <Button type="button" variant="ghost" onClick={() => apply("")}>Bỏ hạn nộp</Button>}
+          />}>
           <div className="flex items-center justify-between rounded-2xl bg-slate-50 px-2 py-1 dark:bg-white/5">
             <Button variant="ghost" type="button" size="icon" aria-label="Tháng trước" onClick={() => moveMonth(-1)}><ChevronLeft className="size-4" /></Button>
             <p className="font-semibold" aria-live="polite">Tháng {month}/{year}</p>
@@ -103,11 +108,6 @@ export function DateTimeField24({ value, onChange, name, label, className }: {
             <p className="text-sm font-semibold">Giờ Việt Nam · {formatDate(draft.date)}</p>
             <TimeField24 label={label} className={inputClass} value={draft.time}
               onChange={(nextTime) => setDraft({ ...draft, time: nextTime })} />
-          </div>
-          <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-            {date && <Button type="button" variant="ghost" className="mr-auto" onClick={() => apply("")}>Bỏ hạn nộp</Button>}
-            <Button type="button" variant="outline" onClick={() => setDraft(undefined)}>Hủy</Button>
-            <Button type="button" variant="brand" onClick={() => apply(draft.date + "T" + draft.time)}>Áp dụng</Button>
           </div>
         </SystemDialog>
       )}
