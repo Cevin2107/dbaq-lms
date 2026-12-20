@@ -95,7 +95,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
     midnight = start(today),
     wd = weekday(now);
   const open = s.work.filter((w) => !w.done && (!w.due || Date.parse(w.due) > now));
-  const workLine = (w: Work) => {
+  const workLine = (w: Work, highlighted = false) => {
     const link = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") + "/assignments/" + w.id + "/start";
     const due = w.due ? Date.parse(w.due) : 0;
     const tag = !due
@@ -105,6 +105,9 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
         clock(due) +
         " " +
         dateLabel(due);
+    if (highlighted) {
+      return ["🔷 " + w.title, "📘 Môn: " + w.subject, "🕒 " + tag, "", "👉 Mở bài tập", link].join("\n");
+    }
     return w.title + " (" + w.subject + ")\n" + tag + "\n" + link;
   };
   const list = (items: Work[], heading: string) => {
@@ -115,7 +118,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
     const footer = "Em xem thêm tại https://dbaq-lms.vercel.app/";
     let text = heading;
     let shown = 0;
-    for (const [label, group] of [["Có hạn nộp", dated], ["Không có hạn nộp", undated]] as const) {
+    for (const [label, group] of [["🔷 CÓ HẠN NỘP", dated], ["🔷 KHÔNG CÓ HẠN NỘP", undated]] as const) {
       for (const [index, work] of group.slice(0, 10).entries()) {
         const number = String(shown + 1).padStart(2, "0").split("").map((digit) => digits[Number(digit)]).join("");
         const entry = (index === 0 ? "\n\n" + label : "") + "\n\n" + number + " " + workLine(work);
@@ -131,7 +134,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
   if (now >= daily && (open.length || cfg.empty))
     add("daily", today, Math.min(daily + 3 * hour, midnight + day), summary);
   for (const w of open) {
-    add("new", w.id, now + day, "📚 BÀI MỚI\nChào " + s.name + "! Mình có bài mới gửi em đây!\n" + workLine(w));
+    add("new", w.id, now + day, "📚 BÀI TẬP MỚI\n\n" + workLine(w, true));
     if (!w.due) continue;
     const due = Date.parse(w.due);
     for (const h of cfg.hours
@@ -141,7 +144,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
       const at = due - h * hour;
       if (now < at) continue;
       if (!cfg.daily || Math.abs(at - daily) > 30 * minute || due <= daily)
-        add("deadline", w.id + ":" + due + ":" + h, Math.min(due, at + hour), "⏰ NHẮC HẠN NỘP\n" + workLine(w));
+        add("deadline", w.id + ":" + due + ":" + h, Math.min(due, at + hour), "⏰ NHẮC HẠN NỘP\n\n" + workLine(w, true));
       break;
     }
   }

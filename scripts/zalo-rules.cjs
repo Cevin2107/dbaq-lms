@@ -108,6 +108,12 @@ assert.match(progress.text, /Còn 2 bài/);
 assert.ok(!plan(data, logic.studentSettings({ ...defaults, progress: true }, { progress: false }), now + 3600000)
   .jobs.some((job) => job.kind === "progress"));
 assert.ok(!kinds(now + 3600000, { progress: true }, { ...data, work: [] }).includes("progress"));
+assert.match(longList, /🔷 CÓ HẠN NỘP[\s\S]*🔷 KHÔNG CÓ HẠN NỘP/);
+const newWorkText = mixedPlan.jobs.find((job) => job.key === "new:a").text;
+assert.match(newWorkText, /BÀI TẬP MỚI\n\n🔷 Toán\n📘 Môn: Toán/);
+assert.match(newWorkText, /👉 Mở bài tập\nhttps:\/\/example\.test/);
+const deadlineText = plan(data, { ...defaults, daily: false }, now).jobs.find((job) => job.kind === "deadline").text;
+assert.match(deadlineText, /NHẮC HẠN NỘP\n\n🔷 Toán\n/);
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,
