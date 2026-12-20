@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/ui/Toast";
 import { Activity, ArrowUpRight, Bell, CircleAlert, History, LayoutDashboard, Link2, Send, Settings2 } from "lucide-react";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
@@ -84,6 +84,7 @@ export default function ZaloAdmin() {
   const [data, setData] = useState<Data>();
   const [tab, setTab] = useState(0);
   const [busy, setBusy] = useState(false);
+  const actionInProgress = useRef(false);
   const { addToast } = useToast();
   const [loadFailed, setLoadFailed] = useState(false);
   const [filter, setFilter] = useState("");
@@ -101,7 +102,6 @@ export default function ZaloAdmin() {
     const result = await r.json();
     if (!r.ok) throw Error(result.error);
     setData(result);
-    setDraft(undefined);
     setLoadFailed(false);
   }, []);
   useEffect(() => {
@@ -111,8 +111,10 @@ export default function ZaloAdmin() {
     });
   }, [refresh, addToast]);
   async function act(action: string, body: Record<string, unknown> = {}, confirmText?: string) {
-    if (busy || (confirmText && !window.confirm(confirmText))) return;
+    if (actionInProgress.current || (confirmText && !window.confirm(confirmText))) return;
+    actionInProgress.current = true;
     setBusy(true);
+    let saved = false;
     try {
       if (action !== "reload") {
         const r = await fetch(url, {
@@ -127,6 +129,8 @@ export default function ZaloAdmin() {
           setBatch(crypto.randomUUID());
           return;
         }
+        saved = true;
+        if (action === "settings") setDraft(undefined);
         const isConnectionAction = action === "register" || action === "check";
         if (isConnectionAction) setConnection(result.message);
         addToast({
@@ -137,6 +141,8 @@ export default function ZaloAdmin() {
           setBatch("");
           setIds([]);
           setText("");
+          setTemplate("");
+          setPreviews([]);
           change(4);
         }
       }
@@ -144,11 +150,12 @@ export default function ZaloAdmin() {
       if (action === "reload") addToast({ variant: "success", title: "Đã làm mới dữ liệu Zalo Bot" });
     } catch (e) {
       addToast({
-        variant: "error",
-        title: "Không hoàn tất thao tác",
+        variant: saved ? "warning" : "error",
+        title: saved ? "Đã ghi nhận thao tác, chưa tải được dữ liệu mới" : "Không hoàn tất thao tác",
         description: e instanceof Error ? e.message : "Không kết nối được",
       });
     } finally {
+      actionInProgress.current = false;
       setBusy(false);
     }
   }
@@ -250,7 +257,8 @@ export default function ZaloAdmin() {
                 (tab === index
                   ? "bg-[#0066cc] text-white shadow-sm"
                   : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10")}
-              onClick={() => change(index)}>
+              disabled={busy}
+            onClick={() => change(index)}>
               <Icon size={16} aria-hidden="true" className="shrink-0" />
               {label}
             </button>
@@ -554,6 +562,11 @@ export default function ZaloAdmin() {
             </section>
             <section className="min-w-0 space-y-4 rounded-2xl border border-slate-200/80 p-4 dark:border-white/10">
               <h3 className="font-semibold">Nội dung tin nhắn</h3>
+              {!canSend && (
+                <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                  Bạn vẫn có thể xem trước. Để gửi, bật gửi tin trong Thông báo.
+                </p>
+              )}
           <label className="block space-y-2 text-sm font-medium">
             <span>Loại tin nhắn</span>
             <select className={field} value={template} disabled={busy}
@@ -564,11 +577,11 @@ export default function ZaloAdmin() {
           </label>
           {!template && (
             <textarea className={field} rows={4} placeholder="Soạn nội dung" maxLength={2000}
-              value={text} onChange={(e) => { setText(e.target.value); setBatch(""); }} />
+              value={text} disabled={busy} onChange={(e) => { setText(e.target.value); setBatch(""); }} />
           )}
           {!batch ? (
             <Button variant="brand" loading={busy}
-              disabled={!selected.length || (!template && !text.trim())}
+              disabled={busy || !selected.length || (!template && !text.trim())}
               onClick={() => template ? act("preview-reminder", { ids, template }) : setBatch(crypto.randomUUID())}>
               Xem trước · {selected.length} người
             </Button>
@@ -585,16 +598,22 @@ export default function ZaloAdmin() {
                   <p className="whitespace-pre-wrap break-words rounded-2xl bg-blue-50 p-4 dark:bg-blue-950">{text}</p>
                 </>
               )}
+              <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" disabled={busy} onClick={() => setBatch("")}>Quay lại soạn tin</Button>
               <Button variant="brand"
-                disabled={busy || !canSend || (!!template && !previews.some((p) => p.text))}
+                disabled={busy || !canSend || !selected.length ||
+                  (!!template && !previews.some((p) => p.text && selected.some((link) => link.id === p.id)))}
                 onClick={() => {
-                  const recipients = template ? previews.filter((p) => p.text).map((p) => p.id) : ids;
+                  const recipients = selected.filter((link) =>
+                    !template || previews.some((p) => p.id === link.id && p.text),
+                  ).map((link) => link.id);
                   return act(template ? "reminder" : "manual", {
                     ids: recipients, template, text, batch, confirm: true,
                   });
                 }}>
                 Gửi tin
               </Button>
+              </div>
             </>
           )}
             </section>
