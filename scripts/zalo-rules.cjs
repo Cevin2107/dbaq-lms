@@ -86,6 +86,18 @@ assert.match(mixedPlan.reply("/lichhoc"), /dbaq-lms\.vercel\.app\/register-sched
 assert.match(mixedPlan.reply("/thongke"), /1\/4/);
 assert.deepEqual(mixedPlan.jobs.filter((job) => job.kind === "new").map((job) => job.key), ["new:a", "new:no-due"]);
 assert.doesNotMatch(mixedPlan.jobs.find((job) => job.kind === "daily").text, /Bài cũ|Bài đã nộp/);
+const longList = plan({
+  ...data,
+  work: [
+    ...Array.from({ length: 11 }, (_, i) => ({ ...work, id: "d" + i, title: "D" + i })),
+    ...Array.from({ length: 11 }, (_, i) => ({ ...work, id: "u" + i, title: "U" + i, due: null })),
+  ],
+}, defaults, now).reply("/baitap");
+assert.match(longList, /0️⃣1️⃣ D0/);
+assert.match(longList, /1️⃣1️⃣ U0/);
+assert.doesNotMatch(longList, /D10|U10/);
+assert.match(longList, /Em xem thêm tại https:\/\/dbaq-lms\.vercel\.app\/$/);
+assert.ok(longList.length <= 2000);
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,

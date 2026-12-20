@@ -112,12 +112,14 @@ export async function drain(limit = 8) {
       reason: string | null = "Không còn phù hợp";
     let available = Date.now();
     let attempted = false;
+    let sentText: string | undefined;
     try {
       const c = await config();
       const message = c.enabled ? await render(job, c.settings) : undefined;
       if (message?.text && message.chat) {
         attempted = true;
-        const res = await bot("sendMessage", { chat_id: message.chat, text: limitText(message.text) });
+        sentText = limitText(message.text);
+        const res = await bot("sendMessage", { chat_id: message.chat, text: sentText });
         state = res.ok ? "sent" : "failed";
         reason = res.ok ? null : "Zalo " + res.code;
         if (!res.ok && (res.code === -1 || res.code === 408 || (res.code >= 500 && res.code !== 503))) {
@@ -146,7 +148,10 @@ export async function drain(limit = 8) {
     await run(
       db()
         .from("zalo_jobs")
-        .update({ state, reason, available: iso(available), updated_at: iso(Date.now()) })
+        .update({
+          state, reason, available: iso(available), updated_at: iso(Date.now()),
+          ...(sentText && { payload: { ...job.payload, sentText } }),
+        })
         .eq("id", job.id)
         .eq("state", "sending"),
     );

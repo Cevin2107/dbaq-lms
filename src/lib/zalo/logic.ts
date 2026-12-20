@@ -92,12 +92,27 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
         dateLabel(due);
     return w.title + " (" + w.subject + ")\n" + tag + "\n" + link;
   };
-  const list = (items: Work[]) => items.map(workLine).join("\n\n") || "Em không còn bài nào cần làm lúc này nhé!";
+  const list = (items: Work[], heading: string) => {
+    if (!items.length) return heading + "\nEm không còn bài nào cần làm lúc này nhé!";
+    const dated = items.filter((w) => w.due).sort((a, b) => Date.parse(a.due!) - Date.parse(b.due!));
+    const undated = items.filter((w) => !w.due);
+    const digits = ["0️⃣", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣"];
+    const footer = "Em xem thêm tại https://dbaq-lms.vercel.app/";
+    let text = heading;
+    let shown = 0;
+    for (const [label, group] of [["Có hạn nộp", dated], ["Không có hạn nộp", undated]] as const) {
+      for (const [index, work] of group.slice(0, 10).entries()) {
+        const number = String(shown + 1).padStart(2, "0").split("").map((digit) => digits[Number(digit)]).join("");
+        const entry = (index === 0 ? "\n\n" + label : "") + "\n\n" + number + " " + workLine(work);
+        if (text.length + entry.length + footer.length + 2 > 2000) break;
+        text += entry;
+        shown++;
+      }
+    }
+    return shown < items.length ? text + "\n\n" + footer : text;
+  };
   const daily = start(today, cfg.dailyAt);
-  const summary = "📚 BÀI TẬP CỦA EM\nChào " + s.name + "! Em còn " + open.length + " bài có thể làm.\n\n" +
-    list([...open].sort((a, b) =>
-      (a.due ? Date.parse(a.due) : Infinity) - (b.due ? Date.parse(b.due) : Infinity),
-    ));
+  const summary = list(open, "📚 BÀI TẬP CỦA EM\nChào " + s.name + "! Em còn " + open.length + " bài có thể làm.");
   if (now >= daily && (open.length || cfg.empty))
     add("daily", today, Math.min(daily + 3 * hour, midnight + day), summary);
   for (const w of open) {
@@ -161,7 +176,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
       ? "📅 CÁC CA CÒN LẠI TUẦN NÀY\n" +
         remainingWeek.map(({ at, slot }) => dateLabel(at) + " · " + slotText(slot)).join("\n")
       : null,
-    deadline: upcomingWork.length ? "⏰ HẠN NỘP TRONG 7 NGÀY TỚI\n" + list(upcomingWork) : null,
+    deadline: upcomingWork.length ? list(upcomingWork, "⏰ HẠN NỘP TRONG 7 NGÀY TỚI") : null,
   };
   return {
     jobs,

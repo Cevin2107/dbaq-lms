@@ -27,6 +27,7 @@ type Job = {
   reason: string;
   updated_at: string;
   expires: string;
+  sentText: string | null;
 };
 type Data = {
   links: LinkRow[];
@@ -194,6 +195,13 @@ export default function ZaloAdmin() {
   const next = c.last_run ? new Date(Math.ceil((Date.parse(c.last_run) + 1) / 300000) * 300000).toISOString() : "";
   const update = (settings: Partial<Settings>) => setDraft({ ...c, settings: { ...c.settings, ...settings } });
   const selected = eligible.filter((l) => ids.includes(l.id));
+  const notificationToggle = (key: keyof NotificationPreferences) => (
+    <label className="flex cursor-pointer items-center gap-3 rounded-2xl bg-white px-3 py-3 dark:bg-black/30">
+      <input type="checkbox" className="size-4 accent-[#0066cc]" checked={c.settings[key]}
+        onChange={(e) => update({ [key]: e.target.checked })} />
+      {key === "empty" ? "Gửi tổng hợp khi đã hoàn thành hết" : labels[key]}
+    </label>
+  );
   const control = (
     <div className="flex flex-wrap gap-2">
       <input
@@ -397,9 +405,10 @@ export default function ZaloAdmin() {
                     <div className="grid gap-2 sm:grid-cols-2">
                       {(Object.entries({ ...labels, empty: "Gửi tổng hợp khi đã hoàn thành hết" }) as
                         [keyof NotificationPreferences, string][]).map(([key, label]) => (
-                        <label key={key} className="flex items-center gap-2 text-sm">
+                        <label key={key} className={"flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1 text-sm " +
+                          (!data.c.enabled || !data.c.settings[key] ? "opacity-60" : "")}>
                           <input name={key} type="checkbox" defaultChecked={l.notifications?.[key] !== false} />
-                          {label}{!data.c.settings[key] && " · Đang tắt toàn hệ thống"}
+                          {label}{(!data.c.enabled || !data.c.settings[key]) && " · Đang tắt toàn hệ thống"}
                         </label>
                       ))}
                     </div>
@@ -417,88 +426,66 @@ export default function ZaloAdmin() {
             <h2 className="text-xl font-semibold tracking-tight">Thông báo tự động</h2>
             <p className="text-slate-600 dark:text-slate-300">Chọn loại thông báo, thời điểm gửi và hạn mức mỗi tháng.</p>
           </header>
-          <label className="flex gap-3 font-bold">
-            <input
-              type="checkbox"
-              disabled={!data.live && !c.enabled}
-              checked={c.enabled}
-              onChange={(e) => setDraft({ ...c, enabled: e.target.checked })}
-            />
-            Cho phép gửi tin qua Zalo
-          </label>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {Object.entries({ ...labels, empty: "Gửi tổng hợp khi đã hoàn thành hết" }).map(([k, v]) => (
-              <label key={k} className="flex gap-3">
-                <input
-                  type="checkbox"
-                  className="accent-[#0066cc]"
-                  checked={Boolean(c.settings[k as keyof Settings])}
-                  onChange={(e) => update({ [k]: e.target.checked })}
-                />
-                {v}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-blue-100 bg-blue-50/60 p-4 dark:border-white/10 dark:bg-blue-950/25">
+              <legend className="px-2 font-semibold">Gửi tin qua Zalo</legend>
+              <label className="flex items-center gap-3 font-medium">
+                <input type="checkbox" className="size-4 accent-[#0066cc]"
+                  disabled={!data.live && !c.enabled} checked={c.enabled}
+                  onChange={(e) => setDraft({ ...c, enabled: e.target.checked })} />
+                Cho phép bot gửi tin
               </label>
-            ))}
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label>
-              Ngân sách lượt gửi mỗi tháng
-              <input
-                className={field}
-                type="number"
-                min="0"
-                value={c.budget}
-                onChange={(e) => setDraft({ ...c, budget: Number(e.target.value) })}
-              />
-            </label>
-            <label>
-              Giờ tổng hợp
-              <input
-                className={field}
-                type="time"
-                value={c.settings.dailyAt}
-                onChange={(e) => update({ dailyAt: e.target.value })}
-              />
-            </label>
-            <label>
-              Ngày gửi lịch tuần
-              <select
-                className={field}
-                value={c.settings.weeklyDay}
-                onChange={(e) => update({ weeklyDay: Number(e.target.value) })}
-              >
-                {[1, 2, 3, 4, 5, 6, 7].map((i) => (
-                  <option key={i} value={i}>
-                    {i === 7 ? "Chủ nhật" : "Thứ " + (i + 1)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Giờ gửi lịch tuần
-              <input
-                className={field}
-                type="time"
-                value={c.settings.weeklyAt}
-                onChange={(e) => update({ weeklyAt: e.target.value })}
-              />
-            </label>
-            <label>
-              Nhắc trước hạn (giờ, ví dụ 24,6)
-              <input
-                className={field}
-                value={c.settings.hours}
-                onChange={(e) => update({ hours: e.target.value })}
-              />
-            </label>
-            <label>
-              Nhắc trước buổi học (phút)
-              <input
-                className={field}
-                type="number"
-                value={c.settings.minutes}
-                onChange={(e) => update({ minutes: Number(e.target.value) })}
-              />
-            </label>
+              <label className="block space-y-1">Hạn mức gửi mỗi tháng
+                <input className={field} type="number" min="0" value={c.budget}
+                  onChange={(e) => setDraft({ ...c, budget: Number(e.target.value) })} />
+              </label>
+              <p className="text-slate-600 dark:text-slate-300">Đã giữ {data.c.used} lượt trong tháng.</p>
+            </fieldset>
+            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5">
+              <legend className="px-2 font-semibold">Bài tập</legend>
+              {notificationToggle("new")}
+              {notificationToggle("daily")}
+              <label className="block space-y-1">Giờ gửi tổng hợp
+                <input className={field} type="time" value={c.settings.dailyAt}
+                  onChange={(e) => update({ dailyAt: e.target.value })} />
+              </label>
+              {notificationToggle("empty")}
+              {notificationToggle("deadline")}
+              <label className="block space-y-1">Số giờ nhắc trước hạn nộp
+                <input className={field} value={c.settings.hours} placeholder="24,6"
+                  onChange={(e) => update({ hours: e.target.value })} />
+                <span className="text-xs text-slate-600 dark:text-slate-300">Ví dụ 24,6 để đặt hai mốc nhắc.</span>
+              </label>
+            </fieldset>
+            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5">
+              <legend className="px-2 font-semibold">Lịch học</legend>
+              {notificationToggle("weekly")}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-1">Ngày gửi lịch tuần
+                  <select className={field} value={c.settings.weeklyDay}
+                    onChange={(e) => update({ weeklyDay: Number(e.target.value) })}>
+                    {[1, 2, 3, 4, 5, 6, 7].map((day) => (
+                      <option key={day} value={day}>{day === 7 ? "Chủ nhật" : "Thứ " + (day + 1)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-1">Giờ gửi lịch tuần
+                  <input className={field} type="time" value={c.settings.weeklyAt}
+                    onChange={(e) => update({ weeklyAt: e.target.value })} />
+                </label>
+              </div>
+              {notificationToggle("changes")}
+              {notificationToggle("lesson")}
+              <label className="block space-y-1">Số phút nhắc trước buổi học
+                <input className={field} type="number" min="1" max="1440" value={c.settings.minutes}
+                  onChange={(e) => update({ minutes: Number(e.target.value) })} />
+              </label>
+            </fieldset>
+            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5">
+              <legend className="px-2 font-semibold">Kết quả học tập</legend>
+              {notificationToggle("results")}
+              <p className="text-slate-600 dark:text-slate-300">Bot chỉ gửi điểm của bài đã được công bố kết quả.</p>
+            </fieldset>
           </div>
           <Button
             variant="brand"
@@ -626,6 +613,14 @@ export default function ZaloAdmin() {
               <p>
                 {date(j.updated_at)} · {status[j.state]} {j.reason}
               </p>
+              {j.state === "sent" && (
+                <details className="mt-2 rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
+                  <summary className="cursor-pointer font-medium">Nội dung đã gửi</summary>
+                  <p className="mt-3 whitespace-pre-wrap break-words">
+                    {j.sentText ?? "Tin nhắn này được gửi trước khi hệ thống lưu nội dung."}
+                  </p>
+                </details>
+              )}
               {j.state === "retry" && Date.parse(j.expires) > Date.now() && (
                 <Button variant="outline" onClick={() => act("retry", { id: j.id }, "Thử gửi lại tin này?")}>
                   Thử lại

@@ -22,7 +22,7 @@ export async function GET() {
       run(
         db()
           .from("zalo_jobs")
-          .select("id,link_id,state,kind,created_at,updated_at,reason,attempts,expires")
+          .select("id,link_id,state,kind,created_at,updated_at,reason,attempts,expires,payload")
           .order("created_at", { ascending: false })
           .limit(500),
       ),
@@ -35,7 +35,13 @@ export async function GET() {
       ),
     ]);
     return Response.json(
-      { c, links, jobs, counts, live: live(), configured: !!process.env.ZALO_BOT_TOKEN },
+      {
+        c, links, counts, live: live(), configured: !!process.env.ZALO_BOT_TOKEN,
+        jobs: jobs?.map(({ payload, ...job }) => ({
+          ...job,
+          sentText: job.state === "sent" ? payload?.sentText ?? payload?.text ?? null : null,
+        })),
+      },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch {
