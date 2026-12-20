@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useToast } from "@/components/ui/Toast";
 import { Activity, ArrowUpRight, Bell, CircleAlert, History, LayoutDashboard, Link2, Send, Settings2 } from "lucide-react";
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { Button } from "@/components/ui/Button";
@@ -81,7 +82,8 @@ export default function ZaloAdmin() {
   const [data, setData] = useState<Data>();
   const [tab, setTab] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const { addToast } = useToast();
+  const [loadFailed, setLoadFailed] = useState(false);
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState("");
   const [ids, setIds] = useState<string[]>([]);
@@ -92,20 +94,23 @@ export default function ZaloAdmin() {
   const [recipient, setRecipient] = useState("");
   const [draft, setDraft] = useState<Data["c"]>();
   const [connection, setConnection] = useState("");
-  async function refresh() {
+  const refresh = useCallback(async () => {
     const r = await fetch(url, { cache: "no-store" });
     const result = await r.json();
     if (!r.ok) throw Error(result.error);
     setData(result);
     setDraft(undefined);
-  }
-  useEffect(() => {
-    void refresh().catch((e) => setMessage(e.message));
+    setLoadFailed(false);
   }, []);
+  useEffect(() => {
+    void refresh().catch((error) => {
+      setLoadFailed(true);
+      addToast({ variant: "error", title: "Không tải được Zalo Bot", description: error.message });
+    });
+  }, [refresh, addToast]);
   async function act(action: string, body: Record<string, unknown> = {}, confirmText?: string) {
     if (busy || (confirmText && !window.confirm(confirmText))) return;
     setBusy(true);
-    setMessage("");
     try {
       if (action !== "reload") {
         const r = await fetch(url, {
@@ -120,8 +125,12 @@ export default function ZaloAdmin() {
           setBatch(crypto.randomUUID());
           return;
         }
-        if (["register", "check"].includes(action)) setConnection(result.message);
-        else setMessage(result.message);
+        const isConnectionAction = action === "register" || action === "check";
+        if (isConnectionAction) setConnection(result.message);
+        addToast({
+          variant: isConnectionAction ? "info" : "success",
+          title: result.message,
+        });
         if (action === "manual" || action === "reminder") {
           setBatch("");
           setIds([]);
@@ -130,8 +139,13 @@ export default function ZaloAdmin() {
         }
       }
       await refresh();
+      if (action === "reload") addToast({ variant: "success", title: "Đã làm mới dữ liệu Zalo Bot" });
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Không kết nối được");
+      addToast({
+        variant: "error",
+        title: "Không hoàn tất thao tác",
+        description: e instanceof Error ? e.message : "Không kết nối được",
+      });
     } finally {
       setBusy(false);
     }
@@ -159,7 +173,7 @@ export default function ZaloAdmin() {
     return (
       <div className={adminPageStyle}>
         {header}
-        {message ? <p role="alert">{message}</p> : <PanelLoading label="Đang tải Zalo Bot" />}
+        {!loadFailed && <PanelLoading label="Đang tải Zalo Bot" />}
       </div>
     );
   const { links, jobs, counts } = data;
@@ -220,18 +234,13 @@ export default function ZaloAdmin() {
                 (tab === index
                   ? "bg-[#0066cc] text-white shadow-sm"
                   : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10")}
-              onClick={() => { change(index); setMessage(""); }}>
+              onClick={() => change(index)}>
               <Icon size={16} aria-hidden="true" />
               {label}
             </button>
           );
         })}
       </nav>
-      {message && (
-        <p role="status" className="rounded-2xl bg-blue-50 p-4 dark:bg-blue-950">
-          {message}
-        </p>
-      )}
       {!canSend && (
         <p className="rounded-2xl bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
           Đang tắt gửi tin. {data.live ? "Kiểm tra cài đặt thông báo." : "Chế độ gửi thật chưa được cấu hình."}
@@ -567,11 +576,11 @@ export default function ZaloAdmin() {
                 disabled={busy || !canSend || (!!template && !previews.some((p) => p.text))}
                 onClick={() => {
                   const recipients = template ? previews.filter((p) => p.text).map((p) => p.id) : ids;
-                  return act(template ? "reminder" : "manual",
-                    { ids: recipients, template, text, batch, confirm: true },
-                    "Gửi cho " + recipients.length + " học sinh đã chọn?");
+                  return act(template ? "reminder" : "manual", {
+                    ids: recipients, template, text, batch, confirm: true,
+                  });
                 }}>
-                Xác nhận gửi
+                Gửi tin
               </Button>
             </>
           )}
