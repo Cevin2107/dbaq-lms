@@ -234,7 +234,7 @@ export default function ZaloAdmin() {
   const canSend = data.live && data.c.enabled;
   const match = (s: string) => s.toLowerCase().includes(search.trim().toLowerCase());
   const people = links.filter(
-    (l) => (!filter || l.state === filter) && match(name(l) + " " + l.display_name + " " + l.student_id),
+    (l) => l.state !== "revoked" && (!filter || l.state === filter) && match(name(l) + " " + l.display_name + " " + l.student_id),
   );
   const history = jobs.filter(
     (j) =>
@@ -277,6 +277,7 @@ export default function ZaloAdmin() {
           <option value="">Mọi trạng thái</option>
           {Object.keys(status)
             .slice(tab === 1 ? 0 : 4, tab === 1 ? 4 : undefined)
+            .filter((key) => key !== "revoked")
             .map((k) => (
               <option key={k} value={k}>
                 {status[k]}
