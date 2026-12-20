@@ -117,7 +117,7 @@ export function extensionMessage(work: Work, now: number) {
     "🔷 " + work.title,
     "🕒 Hạn mới: " + clock(due) + " " + dateLabel(due),
     "",
-    "Em ơi, bài này còn " + timeRemaining(due - now) + " để hoàn thành. Em tranh thủ làm bài để ôn lại kiến thức nhé!",
+    "Em ơi, bài này còn " + timeRemaining(due - now) + " để làm bài. Em sắp xếp thời gian làm từng phần để ôn lại bài nhé!",
     "",
     "👉 Mở bài tập",
     root + "/assignments/" + work.id + "/start",
@@ -210,11 +210,11 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
       "🔷 " + work.title,
       "🕒 Hạn nộp: " + clock(due) + " " + dateLabel(due),
       "",
-      "Em ơi, bài này đã hết hạn mà mình chưa thấy em nộp. Em có thể phải chịu phạt theo quy định của lớp. Nếu cần thêm thời gian, em nhắn gia sư để xin gia hạn nhé!",
+      "Em ơi, bài này đã qua hạn nộp và mình chưa thấy bài của em. Bài nộp muộn có thể áp dụng hình phạt theo quy định của gia sư. Nếu em chưa kịp làm hoặc cần thêm thời gian, em cứ nhắn gia sư để xin gia hạn nhé.",
     ].join("\n"));
   }
   for (const w of open) {
-    add("new", w.id, now + day, "📚 BÀI TẬP MỚI\nEm ơi, mình có bài mới cho em luyện tập nhé!\n\n" + workLine(w, true));
+    add("new", w.id, now + day, "📚 BÀI TẬP MỚI\nEm ơi, mình gửi em một bài mới để luyện thêm. Khi có thời gian, em mở bài ra làm nhé!\n\n" + workLine(w, true));
     if (!w.due) continue;
     const due = Date.parse(w.due);
     for (const h of cfg.hours
@@ -225,14 +225,14 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
       if (now < at) continue;
       add("deadline", w.id + ":" + due + ":" + h, Math.min(due, at + hour), "⏰ NHẮC HẠN NỘP\n\n" +
           "Em ơi, bài này còn " + timeRemaining(due - now) +
-          " để hoàn thành. Em tranh thủ làm bài để ôn lại kiến thức trước buổi học nhé!\n\n" +
+          " trước hạn nộp. Em dành chút thời gian làm bài để ôn lại kiến thức trước buổi học nhé!\n\n" +
           workLine(w, true));
       break;
     }
   }
   const scores = s.work.filter((w) => w.score != null);
   const scoreLine = (w: Work) => w.title + " · " + w.score + "/10";
-  for (const w of scores) add("results", w.id, now + day, "📊 ĐIỂM ĐÃ CÔNG BỐ\nEm ơi, bài này đã có điểm rồi nhé!\n\n🔷 " + w.title + "\nĐiểm của em: " + w.score + "/10");
+  for (const w of scores) add("results", w.id, now + day, "📊 ĐIỂM ĐÃ CÔNG BỐ\nEm ơi, bài này đã có điểm rồi. Em có thể xem lại bài để biết phần nào mình đã làm tốt và phần nào cần luyện thêm nhé!\n\n🔷 " + w.title + "\nĐiểm của em: " + w.score + "/10");
   const slots = s.slots
     .map((slot) => {
       let at = start(today, slot.start) + (slot.day - 1 - wd) * day;
@@ -253,7 +253,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
         "",
         ...tomorrowSlots.map((slot) => "🔷 " + dateLabel(tomorrow) + " · " + slotText(slot)),
         "",
-        "Em chú ý hoàn thành bài tập và ôn lại kiến thức trước buổi học nhé!",
+        "Nếu còn bài chưa làm, em dành chút thời gian hoàn thành và xem lại kiến thức trước buổi học nhé!",
       ].join("\n"));
     }
   }
@@ -297,7 +297,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
         remainingWeek.map(({ at, slot }) => dateLabel(at) + " · " + slotText(slot)).join("\n")
       : null,
     deadline: datedWork.length
-      ? list(datedWork, "⏰ NHẮC HẠN NỘP\nEm ơi, mình nhắc em " + datedWork.length + " bài chưa nộp còn hạn. Em tranh thủ làm để ôn lại bài nhé!", datedWork.length)
+      ? list(datedWork, "⏰ NHẮC HẠN NỘP\nEm ơi, mình nhắc em " + datedWork.length + " bài chưa nộp còn hạn. Em xem hạn ở từng bài để ưu tiên bài gần đến hạn trước nhé!", datedWork.length)
       : null,
   };
   return {
@@ -319,7 +319,7 @@ export function changes(before: Slot[], after: Slot[]) {
   const removed = before.filter((slot) => !current.has(key(slot))).map(slotText);
   const added = after.filter((slot) => !old.has(key(slot))).map(slotText);
   return removed.length || added.length
-    ? ["📅 LỊCH HỌC THAY ĐỔI", "Em ơi, mình báo em một vài thay đổi trong lịch học nhé!", ...(removed.length ? ["", "🔷 CA ĐÃ BỎ", ...removed] : []), ...(added.length ? ["", "🔷 CA ĐÃ THÊM", ...added] : [])].join(
+    ? ["📅 LỊCH HỌC THAY ĐỔI", "Em ơi, lịch học của em vừa có thay đổi. Em xem lại các ca bên dưới để sắp xếp thời gian nhé!", ...(removed.length ? ["", "🔷 CA ĐÃ BỎ", ...removed] : []), ...(added.length ? ["", "🔷 CA ĐÃ THÊM", ...added] : [])].join(
         "\n",
       )
     : null;

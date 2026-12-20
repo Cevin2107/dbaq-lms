@@ -133,7 +133,7 @@ assert.match(allDeadlines, /NHẮC HẠN NỘP[\s\S]*🔷 CÓ HẠN NỘP[\s\S]*
 assert.doesNotMatch(allDeadlines, /Không hạn|Bài cũ|Bài đã nộp/);
 const overdueWork = { ...work, due: new Date(now - 60_000).toISOString() };
 const overdue = plan({ ...data, work: [overdueWork] }, defaults, now).jobs.find((job) => job.kind === "overdue");
-assert.match(overdue.text, /xin gia hạn/);
+assert.match(overdue.text, /hình phạt theo quy định của gia sư[\s\S]*xin gia hạn/);
 assert.ok(!kinds(now + 6 * 3600000, {}, { ...data, work: [overdueWork] }).includes("overdue"));
 assert.ok(!kinds(now, {}, { ...data, work: [{ ...overdueWork, done: true }] }).includes("overdue"));
 assert.match(logic.extensionMessage(work, now), /Hạn mới:[\s\S]*24 giờ/);
