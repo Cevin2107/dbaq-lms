@@ -56,11 +56,11 @@ export function DialogActions({ secondary, primary, extra }: {
 }) {
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap justify-end gap-2 [&>button]:min-h-11 [&>button]:min-w-24 [&>button]:flex-1 [&>button]:whitespace-normal sm:[&>button]:flex-none">
+      <div className="grid gap-2 min-[420px]:grid-cols-2 [&>button]:h-auto [&>button]:min-h-11 [&>button]:whitespace-normal [&>button]:px-2">
         {secondary}
         {primary}
       </div>
-      {extra && <div className="flex justify-center sm:justify-start">{extra}</div>}
+      {extra && <div className="flex justify-center [&>button]:min-h-11 [&>button]:w-full">{extra}</div>}
     </div>
   );
 }

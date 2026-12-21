@@ -18,13 +18,13 @@ export function ExitWorkDialog({ answered, total, busy, error, onClose, onExit }
 
   return (
     <SystemDialog title="Rời bài làm?" icon={<LogOut />}
-      description={"Đã hoàn thành " + answered + "/" + total + " câu. Bạn có thể lưu nháp để làm tiếp sau."}
+      description={"Bạn đã trả lời " + answered + "/" + total + " câu. Lưu nháp để tiếp tục sau."}
       onClose={dismiss}
       footer={<DialogActions
-        secondary={<Button type="button" variant="outline" autoFocus disabled={Boolean(busy)} onClick={dismiss}>Tiếp tục làm bài</Button>}
-        primary={<Button type="button" variant="brand" disabled={Boolean(busy)} loading={busy === "save"} onClick={() => onExit(true)}>Lưu nháp và thoát</Button>}
+        secondary={<Button type="button" variant="outline" autoFocus disabled={Boolean(busy)} onClick={dismiss}>Làm tiếp</Button>}
+        primary={<Button type="button" variant="brand" disabled={Boolean(busy)} loading={busy === "save"} onClick={() => onExit(true)}>Lưu và thoát</Button>}
         extra={<Button type="button" variant="ghost" disabled={Boolean(busy)} loading={busy === "discard"} onClick={() => onExit(false)}
-          className="text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950">Xóa bản nháp và thoát</Button>}
+          className="border border-rose-200 dark:border-rose-900 text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950">Xóa bản nháp và thoát</Button>}
       />}>
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/55 dark:text-rose-200">{error}</p>}
     </SystemDialog>

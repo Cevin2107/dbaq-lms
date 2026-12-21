@@ -413,8 +413,8 @@ export function AssignmentTaking({ assignment, questions: initialQuestions, init
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              <button onClick={toggleTheme} className={clsx(
-                "p-2 rounded-full transition-all duration-300 ease-spring hidden sm:block border",
+              <button type="button" aria-label={isDark ? "Bật chế độ sáng" : "Bật chế độ tối"} onClick={toggleTheme} className={clsx(
+                "p-2 rounded-full transition-all duration-300 ease-spring border",
                 isDark ? "bg-white/5 border-white/10 text-amber-400 hover:bg-white/10" : "bg-black/[0.03] border-black/[0.05] text-slate-600 hover:bg-black/[0.06]"
               )}>
                 {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}

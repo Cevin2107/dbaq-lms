@@ -15,7 +15,7 @@ import {
   ChevronRight,
   Sparkles,
   Zap,
-  Volume2,
+  Moon, Sun, Volume2,
   VolumeX,
   RotateCcw,
 } from "lucide-react";
@@ -67,7 +67,7 @@ const formatClock = (seconds: number) => {
 
 export function QuizTaking({ assignment, questions: initialQuestions, initialStudentName }: Props) {
   const router = useRouter();
-  const { theme } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const isDark = theme === "dark";
 
   const [studentName, setStudentName] = useState(initialStudentName || "Học sinh");
@@ -457,7 +457,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-4">
           {/* Left: Quiz Info */}
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-purple-500 to-indigo-600 shadow-md shadow-purple-500/25 text-white">
+            <div className="hidden sm:flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-purple-500 to-indigo-600 shadow-md shadow-purple-500/25 text-white">
               <Zap className="h-4 w-4" />
             </div>
             <div className="min-w-0">
@@ -471,7 +471,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
           </div>
 
           {/* Right: Controls & Timer */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
             {hasTimer && (
               <div
                 className={clsx(
@@ -486,6 +486,10 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
               </div>
             )}
 
+            <button type="button" onClick={toggleTheme} aria-label={isDark ? "Bật chế độ sáng" : "Bật chế độ tối"}
+              className="grid size-9 place-items-center rounded-full bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-amber-400">
+              {isDark ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
             <button
               onClick={() => setSoundEnabled((prev) => !prev)}
               className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-600 dark:text-slate-300 transition-all"

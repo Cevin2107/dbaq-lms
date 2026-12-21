@@ -76,7 +76,7 @@ const kinds: Record<string, string> = {
   decision: "Duyệt liên kết",
 };
 const card =
-  "space-y-4 rounded-[2rem] border border-black/5 bg-white/80 p-5 shadow-sm backdrop-blur-xl dark:border-white/10 dark:bg-[#1d1d1f]/80 sm:p-6";
+  "min-w-0 [overflow-wrap:anywhere] space-y-4 rounded-[2rem] border border-black/5 bg-white/80 p-4 shadow-sm backdrop-blur-xl dark:border-white/10 dark:bg-[#1d1d1f]/80 sm:p-6";
 const field =
   "block min-h-11 w-full min-w-0 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-black";
 const date = (v: string) =>
@@ -176,7 +176,7 @@ export default function ZaloAdmin() {
     }
   }
   async function change(i: number) {
-    if (draft && tab === 2 && i !== 2 && !(await askConfirmation("Bỏ thay đổi thông báo chưa lưu?"))) return;
+    if (draft && JSON.stringify(draft) !== JSON.stringify(data?.c) && tab === 2 && i !== 2 && !(await askConfirmation("Bỏ thay đổi thông báo chưa lưu?"))) return;
     switchTab(i);
   }
   function switchTab(i: number) {
@@ -222,12 +222,16 @@ export default function ZaloAdmin() {
   const next = c.last_run ? new Date(Math.ceil((Date.parse(c.last_run) + 1) / 300000) * 300000).toISOString() : "";
   const update = (settings: Partial<Settings>) => setDraft({ ...c, settings: { ...c.settings, ...settings } });
   const selected = eligible.filter((l) => ids.includes(l.id));
-  const notificationToggle = (key: keyof NotificationPreferences) => (
-    <label className="flex cursor-pointer items-center gap-3 rounded-2xl bg-white px-3 py-3 dark:bg-black/30">
-      <input type="checkbox" className="size-4 accent-[#0066cc]" checked={c.settings[key]}
-        onChange={(e) => update({ [key]: e.target.checked })} />
-      {key === "empty" ? "Gửi tổng hợp khi đã hoàn thành hết" : labels[key]}
-    </label>
+  const switchStyle = "relative h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-slate-300 transition-colors after:absolute after:left-1 after:top-1 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform checked:bg-[#0066cc] checked:after:translate-x-5 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:opacity-50 dark:bg-slate-600 dark:checked:bg-[#0066cc]";
+  const notificationToggle = (key: keyof NotificationPreferences, detail?: React.ReactNode) => (
+    <div className="py-1">
+      <label className="flex min-h-12 cursor-pointer items-center justify-between gap-3 font-medium">
+        {key === "empty" ? "Gửi cả khi đã hoàn thành hết" : labels[key]}
+        <input role="switch" type="checkbox" className={switchStyle} checked={c.settings[key]}
+          onChange={(e) => update({ [key]: e.target.checked })} />
+      </label>
+      {detail && c.settings[key] && <div className="mb-2 space-y-2 rounded-2xl bg-slate-50 p-3 dark:bg-white/5">{detail}</div>}
+    </div>
   );
   const historyStatusColor: Record<string, string> = {
     sent: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
@@ -282,7 +286,7 @@ export default function ZaloAdmin() {
           const Icon = tabIcons[index];
           return (
             <button key={label} type="button" aria-pressed={tab === index}
-              className={"flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-[1.1rem] px-1 text-xs font-medium transition-colors sm:gap-2 sm:px-4 sm:text-sm " +
+              className={"flex min-h-11 min-w-0 items-center justify-center flex-col sm:flex-row gap-1.5 rounded-[1.1rem] px-1 text-xs font-medium transition-colors sm:gap-2 sm:px-4 sm:text-sm " +
                 (tab === index
                   ? "bg-[#0066cc] text-white shadow-sm"
                   : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10")}
@@ -310,8 +314,9 @@ export default function ZaloAdmin() {
                   <Activity size={14} aria-hidden="true" />
                   {canSend ? "Đang bật gửi tin" : "Đang tắt gửi tin"}
                 </span>
-                <h2 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">Điều phối tin nhắn</h2>
-                <p className="mt-1 text-slate-600 dark:text-slate-300">Theo dõi lượt gửi và xử lý yêu cầu liên kết.</p>
+                <h2 className="mt-3 text-xl font-bold tracking-tight">Hạn mức tháng này</h2>
+                <p className="mt-1 tabular-nums">{data.c.used} / {data.c.budget} lượt đã giữ</p>
+                <progress aria-label="Lượt đã giữ" className="mt-2 block h-2 w-full overflow-hidden rounded-full accent-[#0066cc]" max={Math.max(data.c.budget, 1)} value={data.c.used} />
               </div>
               <Button variant="brand" onClick={() => change(3)}>
                 <Send size={16} aria-hidden="true" /> Soạn tin
@@ -337,26 +342,40 @@ export default function ZaloAdmin() {
               ))}
             </div>
           </section>
-          <section className={card}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-bold">Tự động hóa · Giờ Việt Nam</h2>
-              <Button variant="outline" onClick={() => { change(4); setFilter("queued"); }}>Xem hàng đợi</Button>
-            </div>
-            <p>Lần chạy thành công gần nhất · {date(c.last_run)}</p>
-            <p>
-              {!next
-                ? "Chưa ghi nhận lịch chạy"
-                : Date.parse(next) < Date.now() - 300000
-                  ? "Tác vụ trễ, kiểm tra Supabase Cron"
-                  : "Dự kiến theo chu kỳ 5 phút · " + date(next)}
-            </p>
-            {c.last_error && <p>{c.last_error}</p>}
-            <p>
-              Ngân sách nội bộ · {c.used}/{c.budget} lượt đã giữ {c.period?.slice(0, 7)} · {counts[2]} tin chưa rõ
-              kết quả
-            </p>
-            {Date.parse(c.blocked_until) > Date.now() && <p>Hết hạn mức · Dừng đến {date(c.blocked_until)}</p>}
-          </section>
+          <div className="grid items-start gap-4 lg:grid-cols-[3fr_2fr]">
+            <section className={card}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-bold">Tin nhắn gần đây</h2>
+                <Button variant="outline" size="sm" onClick={() => change(4)}>Xem tất cả</Button>
+              </div>
+              <ul className="divide-y divide-slate-200/70 dark:divide-white/10">
+                {jobs.slice(0, 5).map(job => (
+                  <li key={job.id} className="space-y-1 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong>{name(links.find(link => link.id === job.link_id))}</strong>
+                      <span className={"rounded-full px-2 py-1 text-xs " + (historyStatusColor[job.state] ?? "bg-slate-100 dark:bg-white/10")}>{status[job.state]}</span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{kinds[job.kind] ?? job.kind} · {date(job.updated_at)}</p>
+                    <p className="line-clamp-2">{job.reason || job.sentText}</p>
+                  </li>
+                ))}
+              </ul>
+              {!jobs.length && <p>Chưa có tin nhắn.</p>}
+            </section>
+            <section className={card}>
+              <h2 className="text-lg font-bold">Gửi tự động</h2>
+              <div className="space-y-2 rounded-2xl bg-slate-50 p-4 dark:bg-white/5">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Lần chạy thành công · Giờ Việt Nam</p>
+                <strong className="block">{date(c.last_run)}</strong>
+                <p>{!next ? "Chưa ghi nhận lịch chạy" : Date.parse(next) < Date.now() - 300000
+                  ? "Tác vụ trễ, kiểm tra Supabase Cron" : "Lượt tiếp theo dự kiến lúc " + date(next)}</p>
+              </div>
+              {c.last_error && <p role="alert">{c.last_error}</p>}
+              {Date.parse(c.blocked_until) > Date.now() && <p>Hết hạn mức · Dừng đến {date(c.blocked_until)}</p>}
+              <p>{counts[2]} tin chưa rõ kết quả</p>
+              <Button className="w-full" variant="outline" onClick={() => { change(4); setFilter("queued"); }}>Xem hàng đợi</Button>
+            </section>
+          </div>
         </>
       )}
       {tab === 1 && (
@@ -452,7 +471,7 @@ export default function ZaloAdmin() {
                         [keyof NotificationPreferences, string][]).map(([key, label]) => (
                         <label key={key} className={"flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1 text-sm " +
                           (!data.c.enabled || !data.c.settings[key] ? "opacity-60" : "")}>
-                          <input name={key} type="checkbox" defaultChecked={l.notifications?.[key] !== false} />
+                          <input role="switch" className={switchStyle} name={key} type="checkbox" defaultChecked={l.notifications?.[key] !== false} />
                           {label}{(!data.c.enabled || !data.c.settings[key]) && " · Đang tắt toàn hệ thống"}
                         </label>
                       ))}
@@ -474,42 +493,55 @@ export default function ZaloAdmin() {
           <div className="grid items-start gap-4 lg:grid-cols-2">
             <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-blue-100 bg-blue-50/60 p-4 dark:border-white/10 dark:bg-blue-950/25 lg:col-span-2">
               <legend className="px-2 font-semibold">Gửi tin qua Zalo</legend>
-              <div className="grid items-center gap-3 sm:grid-cols-3">
+              <div className="grid items-center gap-3 md:grid-cols-3">
               <label className="flex items-center gap-3 font-medium">
-                <input type="checkbox" className="size-4 accent-[#0066cc]"
+                <input type="checkbox" role="switch" className={switchStyle}
                   disabled={!data.live && !c.enabled} checked={c.enabled}
                   onChange={(e) => setDraft({ ...c, enabled: e.target.checked })} />
                 Cho phép bot gửi tin
               </label>
-              <label className="block space-y-1">Hạn mức gửi mỗi tháng
+              {c.enabled && <label className="block space-y-1">Hạn mức gửi mỗi tháng
                 <input className={field} type="number" min="0" value={c.budget}
                   onChange={(e) => setDraft({ ...c, budget: Number(e.target.value) })} />
-              </label>
+              </label>}
               <p className="text-slate-600 dark:text-slate-300 sm:text-right">Đã giữ {data.c.used}/{data.c.budget} lượt trong tháng.</p>
               </div>
             </fieldset>
-            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5">
+            <fieldset className="min-w-0 divide-y divide-slate-200/70 rounded-[1.5rem] border border-slate-200 px-4 pb-2 dark:divide-white/10 dark:border-white/10">
               <legend className="px-2 font-semibold">Bài tập</legend>
               {notificationToggle("new")}
-              {notificationToggle("daily")}
+              {notificationToggle("daily", <>
               <div className="space-y-1">
                   <p>Giờ gửi tổng hợp</p>
                   <TimeField24 label="Giờ gửi tổng hợp" className={field} value={c.settings.dailyAt}
                     onChange={(value) => update({ dailyAt: value })} />
                 </div>
               {notificationToggle("empty")}
-              {notificationToggle("deadline")}
+              </>)}
+              {notificationToggle("deadline",
               <label className="block space-y-1">Số giờ nhắc trước hạn nộp
                 <input className={field} value={c.settings.hours} placeholder="24,6"
                   onChange={(e) => update({ hours: e.target.value })} />
                 <span className="text-xs text-slate-600 dark:text-slate-300">Ví dụ 24,6,1 để nhắc trước 24 giờ, 6 giờ và 1 giờ. Bot kiểm tra mỗi 5 phút.</span>
               </label>
+              )}
               {notificationToggle("overdue")}
               {notificationToggle("extension")}
             </fieldset>
-            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5">
-              <legend className="px-2 font-semibold">Lịch học</legend>
-              {notificationToggle("weekly")}
+            <div className="grid min-w-0 gap-4">
+            <fieldset className="min-w-0 divide-y divide-slate-200/70 rounded-[1.5rem] border border-slate-200 px-4 pb-2 dark:divide-white/10 dark:border-white/10">
+              <legend className="px-2 font-semibold">Buổi học và điểm số</legend>
+              {notificationToggle("changes")}
+              {notificationToggle("lessonTomorrow")}
+              {notificationToggle("results", "Chỉ gửi khi điểm đã được công bố.")}
+            </fieldset>
+            <fieldset className="min-w-0 space-y-2 rounded-[1.5rem] border border-slate-200 px-4 pb-4 dark:border-white/10">
+              <legend className="px-2 font-semibold">Bản tin tuần</legend>
+              <div className="divide-y divide-slate-200/70 dark:divide-white/10">
+                {notificationToggle("weekly")}
+                {notificationToggle("progress")}
+              </div>
+              {(c.settings.weekly || c.settings.progress) && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1">Ngày gửi bản tin tuần
                   <select className={field} value={c.settings.weeklyDay}
@@ -525,24 +557,9 @@ export default function ZaloAdmin() {
                     onChange={(value) => update({ weeklyAt: value })} />
                 </div>
               </div>
-              {notificationToggle("changes")}
-              {notificationToggle("lessonTomorrow")}
+              )}
             </fieldset>
-            <fieldset className="min-w-0 space-y-3 rounded-[1.5rem] border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/5 lg:col-span-2">
-              <legend className="px-2 font-semibold">Kết quả học tập</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-2">
-                  {notificationToggle("results")}
-                  <p className="px-3 text-xs text-slate-600 dark:text-slate-300">Gửi khi điểm của bài được công bố.</p>
-                </div>
-                <div className="space-y-2">
-                  {notificationToggle("progress")}
-                  <p className="px-3 text-xs text-slate-600 dark:text-slate-300">
-                    Gửi số bài đã hoàn thành và còn có thể làm theo ngày giờ gửi bản tin tuần.
-                  </p>
-                </div>
-              </div>
-            </fieldset>
+            </div>
           </div>
           <Button
             variant="brand"

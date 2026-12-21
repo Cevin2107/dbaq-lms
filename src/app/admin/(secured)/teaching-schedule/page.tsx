@@ -727,12 +727,12 @@ export default function TeachingSchedulePage() {
       <dialog ref={proxyDialog} onCancel={(e) => { e.preventDefault(); closeProxy(); }} aria-labelledby="proxy-title"
         className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-[2rem] bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-black/45 dark:bg-[#1d1d1f] dark:text-white">
         {proxyOpen && (
-          <div className="flex max-h-[90dvh] flex-col">
-            <header className="border-b border-slate-200 px-4 py-4 dark:border-white/10 sm:px-6">
+          <div className="flex max-h-[90dvh] flex-col overflow-y-auto">
+            <header className="shrink-0 border-b border-slate-200 px-4 py-3 dark:border-white/10 sm:px-6">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 id="proxy-title" className="text-xl font-bold">Đăng ký hộ</h2>
-                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Chọn toàn bộ ca hằng tuần cho một học sinh trong một lần lưu.</p>
+                  <p className="mt-1 hidden text-sm text-slate-600 dark:text-slate-400 sm:block">Chọn toàn bộ ca hằng tuần cho một học sinh trong một lần lưu.</p>
                 </div>
                 <Button variant="ghost" size="icon" onClick={closeProxy} disabled={proxySaving} aria-label="Đóng đăng ký hộ"><X className="size-5" /></Button>
               </div>
@@ -745,7 +745,7 @@ export default function TeachingSchedulePage() {
               </label>
             </header>
 
-            <div className="min-h-0 space-y-3 overflow-y-auto p-4 sm:px-6">
+            <div className="min-h-24 space-y-3 overflow-y-auto p-4 sm:px-6">
               {selectedProxyStudent && !availableSchedules.length && <p className="text-sm text-slate-500">Chưa có ca nào được mở.</p>}
               {selectedProxyStudent && DAYS.map((day) => {
                 const daySlots = availableSchedules.filter((slot) => slot.day_of_week === day.value);
@@ -778,13 +778,13 @@ export default function TeachingSchedulePage() {
               })}
             </div>
 
-            <footer className="space-y-2 border-t border-slate-200 p-4 dark:border-white/10 sm:px-6">
+            <footer className="shrink-0 space-y-2 border-t border-slate-200 p-3 dark:border-white/10 sm:px-6">
               {proxyError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{proxyError}</p>}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm text-slate-600 dark:text-slate-400">{proxyStudent ? `${proxySelections.length}/${proxyStudent.max_shifts} ca đã chọn` : "Chưa chọn học sinh"}</span>
-                <div className="flex items-center gap-2">
+                <div className="flex w-full items-center gap-2 sm:w-auto">
                   <Button variant="ghost" onClick={closeProxy} disabled={proxySaving}>Hủy</Button>
-                  <Button variant="brand" loading={proxySaving} onClick={handleSaveProxy} disabled={!proxyStudent || !proxyDirty || proxySelections.length > proxyStudent.max_shifts}>Lưu đăng ký</Button>
+                  <Button variant="brand" className="flex-1" loading={proxySaving} onClick={handleSaveProxy} disabled={!proxyStudent || !proxyDirty || proxySelections.length > proxyStudent.max_shifts}>Lưu đăng ký</Button>
                 </div>
               </div>
               {proxyStudent && proxyOriginal.length > 0 && (

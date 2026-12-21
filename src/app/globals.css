@@ -669,7 +669,7 @@
     flex: 0 0 calc(5rem + env(safe-area-inset-bottom, 0px));
   }
 
-  .admin-workspace main footer:not(.admin-shell-footer) {
+  .admin-workspace main footer:not(.admin-shell-footer):not(dialog footer) {
     display: none;
   }
 
