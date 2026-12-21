@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkImage } from "@/components/WorkImage";
 import { memo, useState } from "react";
 import clsx from "clsx";
 import { Question } from "@/lib/types";
@@ -107,12 +108,11 @@ export const AssignmentQuestion = memo(function AssignmentQuestion({
                 <p className={clsx("text-[10px] sm:text-xs font-bold uppercase tracking-widest mb-2 opacity-70", isDark ? "text-blue-400" : "text-[#0066cc]")}>Thông báo</p>
                 {q.imageUrl && (
                   <div className={clsx("mb-4 overflow-hidden rounded-2xl border", isDark ? "border-slate-700 bg-slate-900/50" : "border-indigo-100 bg-white/50")}>
-                    <img 
+                    <WorkImage
                       src={q.imageUrl} 
                       alt="Thông báo" 
                       className="max-h-[350px] w-full object-contain" 
                       loading="lazy"
-                      onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} 
                     />
                   </div>
                 )}
@@ -143,8 +143,7 @@ export const AssignmentQuestion = memo(function AssignmentQuestion({
               </div>
               {q.imageUrl && (
                 <div className={clsx("mb-4 overflow-hidden rounded-2xl border shadow-sm", isDark ? "border-white/5 bg-[#1d1d1f]/50" : "border-black/5 bg-slate-50")}>
-                  <img src={q.imageUrl} alt="Câu hỏi" className="max-h-[350px] w-full object-contain" loading="lazy"
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                  <WorkImage src={q.imageUrl} alt="Câu hỏi" className="max-h-[350px] w-full object-contain" loading="lazy" />
                 </div>
               )}
               {q.content && (

@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkImage } from "@/components/WorkImage";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Assignment, Question } from "@/lib/types";
@@ -571,7 +572,7 @@ export function QuizTaking({ assignment, questions: initialQuestions, initialStu
           {/* Question Image if present */}
           {currentQ.imageUrl && (
             <div className="mb-6 overflow-hidden rounded-2xl border border-black/5 dark:border-white/10 max-h-[350px] bg-slate-50 dark:bg-black/30 flex items-center justify-center">
-              <img
+              <WorkImage
                 src={currentQ.imageUrl}
                 alt={`Hình minh họa câu ${currentIndex + 1}`}
                 className="max-h-[350px] object-contain w-full"

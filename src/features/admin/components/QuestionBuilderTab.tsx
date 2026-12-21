@@ -1,3 +1,4 @@
+import { WorkImage } from "@/components/WorkImage";
 import { useConfirmation } from "@/components/ui/Confirmation";
 import React, { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { AdminCardHeader } from "./AdminCardHeader";
@@ -387,7 +388,7 @@ export function QuestionBuilderTab({ assignment, initialQuestions, isQuiz = fals
                 
                 <div className="text-base font-bold text-slate-900 dark:text-slate-100 leading-relaxed max-w-full break-words overflow-hidden"><MathText text={q.content || ""} /></div>
 
-                {(q.imageUrl || q.image_url) && <img src={q.imageUrl || q.image_url} alt="Ảnh câu hỏi" className="mt-3 w-auto max-w-full rounded-2xl border border-slate-200 dark:border-white/10 shadow-sm sm:max-w-xs" />}
+                {(q.imageUrl || q.image_url) && <WorkImage src={q.imageUrl || q.image_url} alt="Ảnh câu hỏi" className="mt-3 w-auto max-w-full rounded-2xl border border-slate-200 dark:border-white/10 shadow-sm sm:max-w-xs" />}
 
                 {q.type === "mcq" && q.choices && (
                   <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-2 text-xs sm:text-sm">

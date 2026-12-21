@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkImage } from "@/components/WorkImage";
 import React, { memo, useState } from "react";
 import {
   CheckCircle2,
@@ -235,7 +236,7 @@ export function StudentAnswerReviewList({
 
                   {q.imageUrl && (
                     <div className="mb-3 rounded-2xl overflow-hidden border border-slate-200/50 shadow-sm">
-                      <img
+                      <WorkImage
                         src={q.imageUrl}
                         alt="Hình minh họa câu hỏi"
                         loading="lazy"
@@ -471,7 +472,7 @@ export function StudentAnswerReviewList({
                 {/* Question image */}
                 {q.imageUrl && (
                   <div className="mb-3 rounded-2xl overflow-hidden border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-                    <img
+                    <WorkImage
                       src={q.imageUrl}
                       alt="Hình minh họa câu hỏi"
                       loading="lazy"
@@ -970,7 +971,7 @@ export function StudentAnswerReviewList({
                       {q.studentAnswer && <div className="text-sm text-indigo-900 dark:text-indigo-200 leading-relaxed bg-white/50 dark:bg-slate-900/30 p-3 rounded-xl border border-indigo-100/50 dark:border-indigo-800/20">
                         <ReviewMath text={toMathRenderableText(q.studentAnswer)} />
                       </div>}
-                      {q.studentImageUrl && <img src={q.studentImageUrl} alt="Ảnh bài làm của học sinh" loading="lazy"
+                      {q.studentImageUrl && <WorkImage src={q.studentImageUrl} alt="Ảnh bài làm của học sinh" loading="lazy"
                         className="mt-2 max-h-96 max-w-full rounded-xl border border-indigo-100 object-contain dark:border-indigo-800/30" />}
                     </div>
 

@@ -1,3 +1,4 @@
+import { WorkImage } from "@/components/WorkImage";
 import React, { useCallback, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
@@ -292,7 +293,7 @@ export function QuestionEditorModal({ assignmentId, isOpen, onClose, onSuccess, 
               </div>
               {previewUrl && (
                 <div className="relative group rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-                  <img src={previewUrl} alt="Preview" className="h-24 w-auto object-cover" />
+                  <WorkImage src={previewUrl} alt="Preview" className="h-24 w-auto object-cover" />
                   <button onClick={() => { setPreviewUrl(""); setImageFile(null); }}
                     className="absolute inset-0 flex items-center justify-center bg-black/50 text-white opacity-0 group-hover:opacity-100 transition">
                     <Trash2 className="h-5 w-5" />

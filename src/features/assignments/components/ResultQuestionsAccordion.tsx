@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkImage } from "@/components/WorkImage";
 import { useState, useMemo } from "react";
 import clsx from "clsx";
 import { 
@@ -381,7 +382,7 @@ export function ResultQuestionsAccordion({
                     {/* Hình ảnh đính kèm (nếu có) */}
                     {imgUrl && (
                       <div className="overflow-hidden rounded-2xl border border-black/5 dark:border-white/10 shadow-sm mt-4 bg-slate-50 dark:bg-slate-900/50">
-                        <img
+                        <WorkImage
                           src={imgUrl}
                           alt={`Câu hỏi ${questionNumber}`}
                           className="max-h-72 w-auto object-contain mx-auto"
@@ -731,7 +732,7 @@ export function ResultQuestionsAccordion({
                             <p className="p-3 text-xs font-semibold text-slate-500 dark:text-slate-400 border-b border-black/5 dark:border-white/5">
                               Ảnh bài làm đính kèm:
                             </p>
-                            <img
+                            <WorkImage
                               src={answer.answer_image_url}
                               alt="Ảnh bài làm"
                               className="max-h-96 w-auto object-contain mx-auto p-2"

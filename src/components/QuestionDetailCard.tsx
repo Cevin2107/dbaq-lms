@@ -1,3 +1,4 @@
+import { WorkImage } from "@/components/WorkImage";
 import { Trophy, FileText, CheckCircle2, XCircle } from "lucide-react";
 import { MathText } from "@/components/MathText";
 
@@ -127,7 +128,7 @@ export function QuestionDetailCard({
 
       {q.imageUrl && (
         <div className="mb-4 rounded-xl border border-slate-200/50 dark:border-white/10 bg-white/50 dark:bg-black/20 backdrop-blur-sm p-3 shadow-md">
-          <img src={q.imageUrl} alt="Câu hỏi" className="max-h-64 w-auto rounded-lg shadow-sm" />
+          <WorkImage src={q.imageUrl} alt="Câu hỏi" className="max-h-64 w-auto rounded-lg shadow-sm" />
         </div>
       )}
 
