@@ -227,6 +227,8 @@ assert.equal(server.live(), false);
   let writes = 0,
     last,
     requests = 0;
+  const attempt = { assignment_id: "a", submitted_at: "2026-12-20", status: "scored", score: 0 };
+  const owner = { submission_id: "latest", submitted_at: attempt.submitted_at, submissions: attempt };
   const fake = {
     rpc(method) {
       if (method === "zalo_receive") writes++;
@@ -237,6 +239,8 @@ assert.equal(server.live(), false);
         select() {
           return this;
         },
+        order() { return this; },
+        limit() { return this; },
         eq() {
           return this;
         },
@@ -244,7 +248,7 @@ assert.equal(server.live(), false);
           return { data: settings };
         },
         maybeSingle() {
-          return { data: link };
+          return { data: table === "zalo_owners" ? owner : table === "zalo_jobs" ? job : link };
         },
         update(patch) {
           if (table === "zalo_jobs") last = patch;
@@ -307,6 +311,28 @@ assert.equal(server.live(), false);
   await srv.drain(1);
   assert.equal(last.state, "skipped");
   assert.equal(requests, 5);
+  link.state = "approved";
+  link.opted_out = false;
+  settings.settings = { ...defaults, results: true };
+  job.kind = "results";
+  job.payload = { id: "a", score: 0 };
+  work.score = 0;
+  work.done = true;
+  let delivered;
+  global.fetch = async (_, options) => {
+    delivered = JSON.parse(options.body).text;
+    return Response.json({ ok: true });
+  };
+  await srv.drain(1);
+  assert.equal(last.state, "sent");
+  assert.ok(delivered.endsWith("https://example.test/assignments/a/result?sid=latest"));
+  owner.submission_id = "retake";
+  assert.ok((await srv.resendContent(job.id, settings.settings)).text.endsWith("?sid=retake"));
+  attempt.submitted_at = "2026-12-21";
+  await srv.drain(1);
+  assert.equal(last.state, "skipped");
+  work.score = null;
+  assert.equal((await srv.resendContent(job.id, settings.settings)).text, null);
   console.log("PASS Zalo rules, webhook, delivery and retries");
 })().catch((e) => {
   console.error(e);

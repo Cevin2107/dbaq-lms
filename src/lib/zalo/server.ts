@@ -63,6 +63,25 @@ type Job = {
   chat_id: string;
   attempts: number;
 };
+async function withResultLink(studentId: string, work: Snapshot["work"][number], text: string) {
+  if (work.score == null) return;
+  // Match the latest verified attempt before checking its score, even on a retake.
+  const owner = await run(db().from("zalo_owners")
+    .select("submission_id,submitted_at,submissions!inner(assignment_id,submitted_at,status,score)")
+    .eq("student_id", studentId).eq("submissions.assignment_id", work.id)
+    .order("submitted_at", { ascending: false }).order("submission_id", { ascending: false })
+    .limit(1).maybeSingle());
+  const attempt: unknown = owner?.submissions;
+  if (!owner || !attempt || typeof attempt !== "object" ||
+      !("assignment_id" in attempt) || attempt.assignment_id !== work.id ||
+      !("submitted_at" in attempt) || attempt.submitted_at !== owner.submitted_at ||
+      !("status" in attempt) || attempt.status !== "scored" ||
+      !("score" in attempt) || attempt.score !== work.score) return;
+  const root = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "https://dbaq-lms.vercel.app";
+  const url = root + "/assignments/" + encodeURIComponent(work.id) + "/result?sid=" + encodeURIComponent(owner.submission_id);
+  return text + "\n\n👉 Xem kết quả và lịch sử làm bài\n" + url;
+}
+
 export async function resendContent(id: string, cfg: Settings) {
   const columns = "id,link_id,chat_id,kind,payload";
   const find = (key: string) => run(db().from("zalo_jobs").select(columns)
@@ -123,6 +142,7 @@ export async function resendContent(id: string, cfg: Settings) {
         const originalKind = original.kind;
         text = plan({ ...student, work: [work] }, { ...cfg, new: true, results: true }, now)
           .jobs.find((job) => job.kind === originalKind)?.text;
+        if (originalKind === "results" && text) text = await withResultLink(link.student_id, work, text);
       }
       break;
     case "overdue":
@@ -184,9 +204,14 @@ async function render(job: Job, cfg: Settings) {
       Date.parse(item.due) === Date.parse(p.due));
     return work ? { chat, text: extensionMessage(work, Date.now()) } : undefined;
   }
-  if (kind === "results" && !s.work.some((w) => w.id === p.id && w.score === p.score)) return;
   const wanted = kind === "new" || kind === "results" ? kind + ":" + p.id : job.dedup.slice(link.id.length + 1);
-  return { chat, text: current.jobs.find((x) => x.key === wanted)?.text };
+  const text = current.jobs.find((x) => x.key === wanted)?.text;
+  if (kind === "results") {
+    const work = s.work.find((w) => w.id === p.id && w.score === p.score);
+    if (!work || !text) return;
+    return { chat, text: await withResultLink(link.student_id, work, text) };
+  }
+  return { chat, text };
 }
 const iso = (ms: number) => new Date(ms).toISOString();
 export async function drain(limit = 8) {
