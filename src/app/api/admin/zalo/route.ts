@@ -1,3 +1,4 @@
+import { validStyles } from "@/lib/zalo/styles";
 import { after } from "next/server";
 import { checkAdminAuth } from "@/lib/adminAuth";
 import { bot, config, db, drain, live, resendContent, run, snapshot, webhookUrl } from "@/lib/zalo/server";
@@ -39,6 +40,7 @@ export async function GET() {
         c, links, counts, live: live(), configured: !!process.env.ZALO_BOT_TOKEN,
         jobs: jobs?.map(({ payload, ...job }) => ({
           ...job,
+          sentStyles: job.state === "sent" ? payload?.sentStyles ?? [] : [],
           sentText: job.state === "sent" ? payload?.sentText ?? payload?.text ?? null : null,
         })),
       },
@@ -132,12 +134,14 @@ export async function POST(req: Request) {
       const preview = action === "preview-reminder";
       if (!preview && (!live() || !c.enabled || body.confirm !== true))
         return fail("Đang tắt gửi hoặc thiếu xác nhận.");
-      const text = typeof body.text === "string" ? body.text.trim() : "";
+      const text = typeof body.text === "string" ? body.text : "";
+      const styles = body.styles ?? [];
+      if (action === "manual" && !validStyles(text, styles)) return fail("Định dạng tin nhắn không hợp lệ.");
       const template: Reminder = body.template;
       if (
         !Array.isArray(body.ids) || !body.ids.length || body.ids.length > 100 ||
         (!preview && (typeof body.batch !== "string" || !/^[a-f0-9-]{36}$/.test(body.batch))) ||
-        (action === "manual" ? !text || text.length > 2000 : !Object.hasOwn(reminderLabels, template))
+        (action === "manual" ? !text.trim() || text.length > 2000 : !Object.hasOwn(reminderLabels, template))
       ) return fail("Kiểm tra nội dung và người nhận.");
       const links = await run(
         db().from("zalo_links").select("id,student_id")
@@ -155,7 +159,7 @@ export async function POST(req: Request) {
       const jobs = messages.filter((m) => m.text).map((m) => ({
         link_id: m.id,
         kind: action,
-        payload: action === "manual" ? { text } : { template },
+        payload: action === "manual" ? { text, styles } : { template },
         dedup: action + ":" + body.batch + ":" + m.id,
       }));
       if (!jobs.length) return fail("Không có nội dung phù hợp để gửi.");
@@ -169,7 +173,7 @@ export async function POST(req: Request) {
         return fail("Đang tắt gửi hoặc phiên soạn tin không hợp lệ.");
       const message = await resendContent(body.id, c.settings);
       if (!message?.text) return fail("Không có nội dung phù hợp để gửi lại hoặc liên kết đã tạm dừng.");
-      if (preview) return Response.json({ text: message.text });
+      if (preview) return Response.json({ text: message.text, styles: message.styles });
       await run(db().from("zalo_jobs").upsert({
         link_id: message.linkId,
         kind: "resend",

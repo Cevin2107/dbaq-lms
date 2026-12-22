@@ -11,10 +11,11 @@ function load(name, imports = {}) {
   }).outputText;
   new Function("exports", "require", code)(
     out,
-    (id) => imports[id] || require(id),
+    (id) => id === "./styles" ? rich : imports[id] || require(id),
   );
   return out;
 }
+const rich = load("src/lib/zalo/styles.ts");
 const logic = load("src/lib/zalo/logic.ts");
 const { plan, defaults, changes, limitText } = logic;
 process.env.NEXT_PUBLIC_APP_URL = "https://example.test";
@@ -192,6 +193,17 @@ assert.equal(tomorrowReminders(reminderTime, { ...defaults, lessonTomorrow: fals
 assert.equal(tomorrowReminders(reminderTime, defaults, data).length, 0);
 assert.doesNotMatch(logic.weekSchedule(tomorrowStudent.slots, reminderTime, true), /Ca [123]/);
 assert.match(changes([], tomorrowStudent.slots), /Ca sáng[\s\S]*Ca chiều[\s\S]*Ca tối/);
+const styledPlan = plan(tomorrowStudent, defaults, reminderTime);
+for (const text of [...styledPlan.jobs.map(job=>job.text), ...Object.values(styledPlan.reminders), styledPlan.reply("/help")]) {
+  if (!text) continue;
+  const runs = rich.automaticStyles(text);
+  assert.ok(runs.length && rich.validStyles(text, runs));
+  assert.deepEqual(rich.compress(rich.marks(text, runs)), runs);
+}
+for (const [line, color] of [["Hạn hôm nay · 19:00","c_db342e"],["🕒 Hạn mới: 21:00","c_f27806"],["⭐ Điểm trung bình: 8,5/10","c_15a85f"]]) {
+  assert.ok(rich.automaticStyles(line).some(r=>r.st.includes(color)));
+}
+assert.deepEqual(rich.automaticStyles("https://example.test/assignments/a/start"), []);
 const server = load("src/lib/zalo/server.ts", {
   "@/lib/supabaseAdmin": {},
   "./logic": logic,
@@ -318,14 +330,18 @@ assert.equal(server.live(), false);
   job.payload = { id: "a", score: 0 };
   work.score = 0;
   work.done = true;
-  let delivered;
+  let delivered, styles;
   global.fetch = async (_, options) => {
     delivered = JSON.parse(options.body).text;
+    styles = JSON.parse(options.body).text_styles;
     return Response.json({ ok: true });
   };
   await srv.drain(1);
   assert.equal(last.state, "sent");
   assert.ok(delivered.endsWith("https://example.test/assignments/a/result?sid=latest"));
+  assert.ok(rich.validStyles(delivered, styles));
+  assert.ok(styles.some(r => r.st.includes("c_db342e") && delivered.slice(r.start, r.start + r.len) === "0/10"));
+  assert.deepEqual(styles, last.payload.sentStyles);
   owner.submission_id = "retake";
   assert.ok((await srv.resendContent(job.id, settings.settings)).text.endsWith("?sid=retake"));
   attempt.submitted_at = "2026-12-21";
@@ -333,6 +349,15 @@ assert.equal(server.live(), false);
   assert.equal(last.state, "skipped");
   work.score = null;
   assert.equal((await srv.resendContent(job.id, settings.settings)).text, null);
+  job.kind = "manual";
+  job.payload = {text: "📚 Toán", styles: [{start:3, len:4, st:["b","i"]}]};
+  assert.ok(rich.validStyles(job.payload.text, job.payload.styles));
+  assert.ok(!rich.validStyles(job.payload.text, [{start:1,len:1,st:["b"]}]));
+  assert.ok(!rich.validStyles("abc", [{start:0,len:4,st:["b"]}]));
+  assert.ok(!rich.validStyles("abc", [{start:0,len:2,st:["invalid"]}]));
+  await srv.drain(1);
+  assert.deepEqual(styles, job.payload.styles);
+  assert.deepEqual((await srv.resendContent(job.id, settings.settings)).styles, styles);
   console.log("PASS Zalo rules, webhook, delivery and retries");
 })().catch((e) => {
   console.error(e);

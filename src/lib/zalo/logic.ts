@@ -64,6 +64,7 @@ export type Payload = Partial<Work> & {
   cmd?: string;
   template?: Reminder;
   sourceJob?: string;
+  styles?: import("./styles").Run[];
   text?: string;
   before?: Slot[];
   after?: Slot[];
@@ -170,7 +171,7 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
     const due = w.due ? Date.parse(w.due) : 0;
     const tag = !due
       ? "Chưa đặt hạn"
-      : (vn(due) === today ? "🟠 Hạn hôm nay" : "🟢 Còn hạn") +
+      : (vn(due) === today ? "Hạn hôm nay" : "Còn hạn") +
         " · " +
         clock(due) +
         " " +

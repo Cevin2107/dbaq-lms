@@ -1,3 +1,4 @@
+import { automaticStyles, type Run } from "./styles";
 import { timingSafeEqual } from "node:crypto";
 import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { changes, defaults, extensionMessage, labels, limitText, plan, studentSettings, weeklyProgress, weekSchedule, type Payload, type Settings, type Snapshot } from "./logic";
@@ -22,7 +23,7 @@ export function webhookUrl() {
 }
 export async function bot(
   method: "sendMessage" | "getMe" | "getWebhookInfo" | "setWebhook",
-  body: Record<string, string> = {},
+  body: Record<string, string | Run[]> = {},
 ) {
   if (!process.env.ZALO_BOT_TOKEN || (!live() && (method === "sendMessage" || method === "setWebhook")))
     throw Error("disabled");
@@ -158,7 +159,7 @@ export async function resendContent(id: string, cfg: Settings) {
       text = "Tài khoản Zalo của em đã liên kết với ĐBAQ LMS. Em nhắn /help để mình hướng dẫn nhé!";
       break;
   }
-  return { sourceJob: original.id, linkId: link.id, chat: link.chat_id, text: text ? limitText(text) : null };
+  return { styles: original.kind === "manual" ? payload.styles ?? [] : undefined, sourceJob: original.id, linkId: link.id, chat: link.chat_id, text: text ? limitText(text) : null };
 }
 
 async function render(job: Job, cfg: Settings) {
@@ -188,7 +189,7 @@ async function render(job: Job, cfg: Settings) {
   cfg = studentSettings(cfg, link.notifications);
   const current = plan(s, cfg, Date.now());
   if (kind === "reply") return { chat, text: current.reply(p.cmd || "") };
-  if (kind === "manual") return { chat, text: p.text };
+  if (kind === "manual") return { chat, text: p.text, styles: p.styles ?? [] };
   if (kind === "reminder" && p.template) return { chat, text: current.reminders[p.template] };
   if (kind === "changes_week") {
     if (!cfg.changes || JSON.stringify(p.after) !== JSON.stringify(s.slots)) return;
@@ -230,13 +231,18 @@ export async function drain(limit = 8) {
     let available = Date.now();
     let attempted = false;
     let sentText: string | undefined;
+    let sentStyles: Run[] = [];
     try {
       const c = await config();
       const message = c.enabled ? await render(job, c.settings) : undefined;
       if (message?.text && message.chat) {
         attempted = true;
         sentText = limitText(message.text);
-        const res = await bot("sendMessage", { chat_id: message.chat, text: sentText });
+        sentStyles = ("styles" in message ? message.styles : undefined) ?? automaticStyles(sentText);
+        const res = await bot("sendMessage", {
+          chat_id: message.chat, text: sentText,
+          ...(sentStyles.length ? { text_styles: sentStyles } : {}),
+        });
         state = res.ok ? "sent" : "failed";
         reason = res.ok ? null : "Zalo " + res.code;
         if (!res.ok && (res.code === -1 || res.code === 408 || (res.code >= 500 && res.code !== 503))) {
@@ -267,7 +273,7 @@ export async function drain(limit = 8) {
         .from("zalo_jobs")
         .update({
           state, reason, available: iso(available), updated_at: iso(Date.now()),
-          ...(sentText && { payload: { ...job.payload, sentText } }),
+          ...(sentText && { payload: { ...job.payload, sentText, sentStyles } }),
         })
         .eq("id", job.id)
         .eq("state", "sending"),

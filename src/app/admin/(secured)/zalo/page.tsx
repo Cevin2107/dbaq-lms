@@ -1,5 +1,7 @@
 "use client";
 
+import { ZaloEditor, ZaloMessage } from "@/features/admin/components/ZaloMessage";
+import type { Run } from "@/lib/zalo/styles";
 import { TimeField24 } from "@/components/ui/DateTimeField24";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DialogActions, SystemDialog, useConfirmation } from "@/components/ui/Confirmation";
@@ -29,6 +31,7 @@ type Job = {
   reason: string;
   updated_at: string;
   expires: string;
+  sentStyles?: Run[];
   sentText: string | null;
 };
 type Data = {
@@ -94,6 +97,7 @@ export default function ZaloAdmin() {
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState("");
   const [ids, setIds] = useState<string[]>([]);
+  const [styles, setStyles] = useState<Run[]>([]);
   const [text, setText] = useState("");
   const [template, setTemplate] = useState<Reminder | "">("");
   const [previews, setPreviews] = useState<{ id: string; text: string | null }[]>([]);
@@ -103,7 +107,7 @@ export default function ZaloAdmin() {
   const [connection, setConnection] = useState("");
   const askConfirmation = useConfirmation();
   const [resendError, setResendError] = useState("");
-  const [resendPreview, setResendPreview] = useState<{ id: string; text: string; batch: string }>();
+  const [resendPreview, setResendPreview] = useState<{ id: string; text: string; styles?: Run[]; batch: string }>();
   const refresh = useCallback(async () => {
     const r = await fetch(url, { cache: "no-store" });
     const result = await r.json();
@@ -135,7 +139,7 @@ export default function ZaloAdmin() {
         const result = await r.json();
         if (!r.ok) throw Error(result.error);
         if (action === "preview-resend") {
-          setResendPreview({ id: String(body.id), text: result.text, batch: crypto.randomUUID() });
+          setResendPreview({ id: String(body.id), text: result.text, styles: result.styles, batch: crypto.randomUUID() });
           return;
         }
         if (action === "resend") setResendPreview(undefined);
@@ -156,6 +160,7 @@ export default function ZaloAdmin() {
           setBatch("");
           setIds([]);
           setText("");
+          setStyles([]);
           setTemplate("");
           setPreviews([]);
           change(4);
@@ -634,10 +639,8 @@ export default function ZaloAdmin() {
             </select>
             <span className="block text-xs font-normal text-slate-600 dark:text-slate-300">{templateHelp[template]}</span>
           </label>
-          {!template && (
-            <textarea className={field} rows={4} placeholder="Soạn nội dung" maxLength={2000}
-              value={text} disabled={busy} onChange={(e) => { setText(e.target.value); setBatch(""); }} />
-          )}
+          {!template && !batch && <ZaloEditor text={text} styles={styles} disabled={busy}
+            onChange={(value, runs) => { setText(value); setStyles(runs); setBatch(""); }} />}
           {!batch ? (
             <Button variant="brand" loading={busy}
               disabled={busy || !selected.length || (!template && !text.trim())}
@@ -647,14 +650,14 @@ export default function ZaloAdmin() {
           ) : (
             <>
               {template ? previews.map((preview) => (
-                <div key={preview.id} className="rounded-2xl bg-blue-50 p-4 dark:bg-blue-950">
+                <div key={preview.id} className="py-1">
                   <p className="font-medium">{name(links.find((l) => l.id === preview.id))}</p>
-                  <p className="whitespace-pre-wrap break-words">{preview.text ?? "Không có nội dung cần nhắc"}</p>
+                  {preview.text ? <ZaloMessage text={preview.text}/> : <p>Không có nội dung cần nhắc</p>}
                 </div>
               )) : (
                 <>
                   <p>{selected.map((l) => name(l) + " · " + l.student_id.slice(0, 6)).join(", ")}</p>
-                  <p className="whitespace-pre-wrap break-words rounded-2xl bg-blue-50 p-4 dark:bg-blue-950">{text}</p>
+                  <ZaloMessage text={text} styles={styles}/>
                 </>
               )}
               <div className="flex flex-wrap items-center gap-2">
@@ -667,7 +670,7 @@ export default function ZaloAdmin() {
                     !template || previews.some((p) => p.id === link.id && p.text),
                   ).map((link) => link.id);
                   return act(template ? "reminder" : "manual", {
-                    ids: recipients, template, text, batch, confirm: true,
+                    ids: recipients, template, text, styles, batch, confirm: true,
                   });
                 }}>
                 Gửi tin
@@ -732,7 +735,7 @@ export default function ZaloAdmin() {
                 {job.state === "sent" && (job.sentText ? (
                   <details className="rounded-2xl bg-slate-50 px-3 py-2.5 dark:bg-black/25">
                     <summary className="cursor-pointer font-medium text-[#0066cc] dark:text-blue-300">Nội dung đã gửi</summary>
-                    <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed">{job.sentText}</p>
+                    <ZaloMessage text={job.sentText} styles={job.sentStyles ?? []}/>
                   </details>
                 ) : (
                   <p className="text-xs text-slate-600 dark:text-slate-300">Không lưu nội dung của tin cũ này.</p>
@@ -762,9 +765,7 @@ export default function ZaloAdmin() {
             primary={<Button type="button" variant="brand" loading={busy} disabled={!canSend}
               onClick={() => act("resend", { id: resendPreview.id, batch: resendPreview.batch })}>Gửi tin</Button>}
           />}>
-          <p className="whitespace-pre-wrap break-words rounded-2xl bg-blue-50 p-4 text-sm dark:bg-blue-950">
-            {resendPreview.text}
-          </p>
+          <ZaloMessage text={resendPreview.text} styles={resendPreview.styles}/>
           {resendError && <p role="alert" className="mt-3 text-sm text-rose-700 dark:text-rose-300">{resendError}</p>}
         </SystemDialog>
       )}
