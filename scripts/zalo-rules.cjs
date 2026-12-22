@@ -164,13 +164,13 @@ const tomorrowStudent = { ...data, slots: [
 const reminderTime = Date.parse("2026-12-20T21:30:00+07:00");
 const todayJobs = (at, student = tomorrowStudent, cfg = defaults) =>
   plan(student, cfg, at).jobs.filter(job => job.kind === "lessonToday");
-for (const [time, period, lesson] of [["07:30", "sáng", "08:00"], ["11:30", "chiều", "14:00"], ["18:30", "tối", "20:00"]]) {
+for (const [time, period] of [["07:30", "sáng"], ["11:30", "chiều"], ["18:30", "tối"]]) {
   const at = Date.parse("2026-12-21T" + time + ":00+07:00");
   assert.equal(todayJobs(at - 1).length, 0);
   const jobs = todayJobs(at);
   assert.equal(jobs.length, 1);
   assert.ok(jobs[0].text.includes("buổi " + period));
-  assert.ok(jobs[0].text.includes(lesson));
+  assert.doesNotMatch(jobs[0].text, /\d{1,2}[:/]\d{2}/);
   assert.equal(todayJobs(at + 300000)[0].key, jobs[0].key);
   assert.equal(todayJobs(at + 3600000).length, 0);
   assert.equal(todayJobs(at + 86400000).length, 0);

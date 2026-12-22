@@ -251,13 +251,10 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
       const upcoming = s.slots.filter((slot) => slot.day === wd + 1 &&
         slotName(slot).trim().toLowerCase() === "ca " + period && start(today, slot.start) > now);
       if (!upcoming.length) continue;
-      const times = [...new Set(upcoming.map(slot => slot.start + "–" + slot.end))].sort();
       add("lessonToday", today + ":" + time, Math.min(at + hour, ...upcoming.map(slot => start(today, slot.start))), [
         "⏰ LỊCH HỌC HÔM NAY",
         "",
         "Em ơi, buổi " + period + " hôm nay em có lịch học với anh Quân nhé!",
-        "",
-        "🔷 " + times.join(", ") + " · " + dateLabel(now),
         "",
         "Em nhớ chuẩn bị sách vở và xem lại bài cũ một chút nhé. Hẹn gặp em đúng giờ!",
       ].join("\n"));
