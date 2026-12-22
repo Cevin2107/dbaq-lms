@@ -31,7 +31,7 @@ const work = {
 const data = { name: "An", slots: [slot], work: [work] };
 const kinds = (t, cfg = {}, s = data) =>
   plan(s, { ...defaults, ...cfg }, t).jobs.map((j) => j.kind);
-assert.deepEqual(kinds(now), ["daily", "new", "deadline"]);
+assert.deepEqual(kinds(now), ["daily", "new", "deadline", "lessonToday"]);
 assert.ok(kinds(now, { daily: false }).includes("deadline"));
 assert.ok(!kinds(now, { lesson: true, minutes: 60 }).includes("lesson"));
 assert.ok(kinds(now + 3600000).includes("weekly"));
@@ -161,7 +161,23 @@ const tomorrowStudent = { ...data, slots: [
   { day: 2, start: "14:00", end: "15:00", name: "Ca 2" },
   { day: 2, start: "20:00", end: "21:00", name: "Ca 3" },
 ] };
-const reminderTime = Date.parse("2026-12-20T20:00:00+07:00");
+const reminderTime = Date.parse("2026-12-20T21:30:00+07:00");
+const todayJobs = (at, student = tomorrowStudent, cfg = defaults) =>
+  plan(student, cfg, at).jobs.filter(job => job.kind === "lessonToday");
+for (const [time, period, lesson] of [["07:30", "sáng", "08:00"], ["11:30", "chiều", "14:00"], ["18:30", "tối", "20:00"]]) {
+  const at = Date.parse("2026-12-21T" + time + ":00+07:00");
+  assert.equal(todayJobs(at - 1).length, 0);
+  const jobs = todayJobs(at);
+  assert.equal(jobs.length, 1);
+  assert.ok(jobs[0].text.includes("buổi " + period));
+  assert.ok(jobs[0].text.includes(lesson));
+  assert.equal(todayJobs(at + 300000)[0].key, jobs[0].key);
+  assert.equal(todayJobs(at + 3600000).length, 0);
+  assert.equal(todayJobs(at + 86400000).length, 0);
+  assert.equal(todayJobs(at, tomorrowStudent, logic.studentSettings(defaults, {lessonToday:false})).length, 0);
+  assert.equal(todayJobs(at, {...tomorrowStudent, slots: tomorrowStudent.slots.flatMap(s=>[s,s])}).length, 1);
+}
+assert.equal(todayJobs(Date.parse("2026-12-21T08:00:00+07:00")).length, 0);
 const tomorrowReminders = (time, cfg = defaults, student = tomorrowStudent) =>
   plan(student, cfg, time).jobs.filter((job) => job.kind === "lessonTomorrow");
 assert.equal(tomorrowReminders(reminderTime - 1).length, 0);

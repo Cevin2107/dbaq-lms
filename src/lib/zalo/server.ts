@@ -110,6 +110,7 @@ export async function resendContent(id: string, cfg: Settings) {
     case "changes":
     case "changes_week":
     case "lesson":
+    case "lessonToday":
     case "lessonTomorrow":
       text = weekSchedule(student.slots, now, false);
       break;

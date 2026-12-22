@@ -6,7 +6,8 @@ export const labels = {
   extension: "Bài tập được gia hạn",
   weekly: "Lịch tuần tới",
   changes: "Thay đổi lịch",
-  lessonTomorrow: "Nhắc lịch ngày mai lúc 20:00",
+  lessonTomorrow: "Nhắc lịch ngày mai lúc 21:30",
+  lessonToday: "Nhắc lịch theo ca hôm nay",
   results: "Điểm đã công bố",
   progress: "Tổng kết tiến độ hằng tuần",
 };
@@ -38,6 +39,7 @@ export const defaults = {
   weekly: true,
   changes: true,
   lessonTomorrow: true,
+  lessonToday: true,
   results: false,
   progress: false,
   empty: false,
@@ -242,7 +244,26 @@ export function plan(s: Snapshot, cfg: Settings, now: number) {
     })
     .sort((a, b) => a.at - b.at);
   const tomorrow = midnight + day;
-  if (cfg.lessonTomorrow && now >= start(today, "20:00")) {
+  if (cfg.lessonToday) {
+    for (const [period, time] of [["sáng", "07:30"], ["chiều", "11:30"], ["tối", "18:30"]]) {
+      const at = start(today, time);
+      if (now < at || now >= at + hour) continue;
+      const upcoming = s.slots.filter((slot) => slot.day === wd + 1 &&
+        slotName(slot).trim().toLowerCase() === "ca " + period && start(today, slot.start) > now);
+      if (!upcoming.length) continue;
+      const times = [...new Set(upcoming.map(slot => slot.start + "–" + slot.end))].sort();
+      add("lessonToday", today + ":" + time, Math.min(at + hour, ...upcoming.map(slot => start(today, slot.start))), [
+        "⏰ LỊCH HỌC HÔM NAY",
+        "",
+        "Em ơi, buổi " + period + " hôm nay em có lịch học với anh Quân nhé!",
+        "",
+        "🔷 " + times.join(", ") + " · " + dateLabel(now),
+        "",
+        "Em nhớ chuẩn bị sách vở và xem lại bài cũ một chút nhé. Hẹn gặp em đúng giờ!",
+      ].join("\n"));
+    }
+  }
+  if (cfg.lessonTomorrow && now >= start(today, "21:30")) {
     const tomorrowSlots = s.slots.filter((slot) => slot.day === weekday(tomorrow) + 1)
       .sort((a, b) => a.start.localeCompare(b.start));
     if (tomorrowSlots.length) {

@@ -533,6 +533,7 @@ export default function ZaloAdmin() {
               <legend className="px-2 font-semibold">Buổi học và điểm số</legend>
               {notificationToggle("changes")}
               {notificationToggle("lessonTomorrow")}
+              {notificationToggle("lessonToday", "Ca sáng 07:30 · Ca chiều 11:30 · Ca tối 18:30")}
               {notificationToggle("results", "Chỉ gửi khi điểm đã được công bố.")}
             </fieldset>
             <fieldset className="min-w-0 space-y-2 rounded-[1.5rem] border border-slate-200 px-4 pb-4 dark:border-white/10">
