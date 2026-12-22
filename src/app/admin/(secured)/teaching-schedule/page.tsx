@@ -748,15 +748,19 @@ export default function TeachingSchedulePage() {
             <div className="min-h-24 space-y-3 overflow-y-auto p-4 sm:px-6">
               {selectedProxyStudent && !availableSchedules.length && <p className="text-sm text-slate-500">Chưa có ca nào được mở.</p>}
               {selectedProxyStudent && DAYS.map((day) => {
-                const daySlots = availableSchedules.filter((slot) => slot.day_of_week === day.value);
+                const daySlots = availableSchedules
+                  .filter((slot) => slot.day_of_week === day.value)
+                  .flatMap((slot) => {
+                    const shift = shifts.find((item) => item.id === slot.shift_id);
+                    return shift ? [{ slot, shift }] : [];
+                  })
+                  .sort((a, b) => a.shift.start_time.localeCompare(b.shift.start_time));
                 if (!daySlots.length) return null;
                 return (
                   <fieldset key={day.value} disabled={proxySaving} className="rounded-2xl border border-slate-200 px-3 pb-3 dark:border-white/10">
                     <legend className="px-1 text-sm font-semibold">{day.label}</legend>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      {daySlots.map((slot) => {
-                        const shift = shifts.find((item) => item.id === slot.shift_id);
-                        if (!shift) return null;
+                      {daySlots.map(({ slot, shift }) => {
                         const owner = slotOwners.get(slot.id);
                         const occupied = owner && owner !== selectedProxyStudent;
                         return (
