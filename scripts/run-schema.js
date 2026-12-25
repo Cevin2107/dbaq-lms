@@ -20,25 +20,10 @@ async function runSchema() {
 
     console.log('🚀 Bắt đầu chạy schema.sql...');
     
-    // Chạy từng lệnh SQL (chia nhỏ bằng dòng trống)
-    const statements = schemaSql
-      .split(/;\s*\n+/)
-      .filter(stmt => stmt.trim().length > 0 && !stmt.trim().startsWith('--'));
-
-    for (let i = 0; i < statements.length; i++) {
-      const stmt = statements[i].trim() + ';';
-      console.log(`⏳ Chạy câu lệnh ${i + 1}/${statements.length}...`);
-      
-      const { error } = await supabase.rpc('exec_sql', { 
-        sql: stmt 
-      }).catch(() => ({
-        error: null // Ignore if rpc doesn't exist
-      }));
-
-      if (error) {
-        console.warn(`⚠️  Cảnh báo: ${error.message}`);
-      }
-    }
+    // PostgREST wraps a single RPC in a transaction. Never split PL/pgSQL bodies.
+    const sql = schemaSql.replace(/^begin;\s*$/m, '').replace(/commit;\s*$/, '');
+    const { error } = await supabase.rpc('exec_sql', { sql });
+    if (error) throw new Error(error.message + ' Hãy kiểm tra dự án hoặc dùng SQL Editor trên dự án trống.');
 
     console.log('✅ Chạy schema xong!');
     process.exit(0);

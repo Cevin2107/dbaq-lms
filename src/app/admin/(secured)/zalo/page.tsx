@@ -691,7 +691,7 @@ export default function ZaloAdmin() {
       {tab === 5 && (
         <section className={card}>
           <h2 className="text-lg font-bold">Zalo của quản trị viên</h2>
-          {data.admins == null ? <p>Chưa kết nối được dữ liệu quản trị. Kiểm tra migration 20261221001000_zalo_admin.sql.</p> :
+          {data.admins == null ? <p>Chưa kết nối được dữ liệu quản trị. Kiểm tra phần quản trị Zalo trong supabase/schema.sql.</p> :
             !data.admins.some(a => a.state === "approved") && <p>Nhắn riêng cho bot lần lượt <b>/start</b> → <b>admin</b> → <b>XÁC NHẬN</b>. Nhấn Làm mới rồi nhập mã bot gửi trong 10 phút.</p>}
           {data.admins?.map(admin => (
             <form key={admin.id} className="space-y-3 rounded-2xl border border-slate-200 p-4 dark:border-white/10"

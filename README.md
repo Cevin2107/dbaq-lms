@@ -50,7 +50,7 @@ npm run dev
 7. **admin_passkeys** - Thiết bị passkey (Vân tay, khuôn mặt)
 
 ### Khởi tạo Database
-Chạy file `supabase/schema.sql` trong Supabase SQL Editor để tạo tất cả bảng, indexes, RLS policies và storage bucket.
+Chỉ với dự án Supabase trống, chạy một lần file `supabase/schema.sql` trong Supabase SQL Editor để tạo tất cả bảng, indexes, RLS policies và storage bucket. Nếu đã có dữ liệu, xem [hướng dẫn nâng cấp Zalo](docs/zalo.md) trước khi chạy SQL.
 
 ### Quản lý & Dọn dẹp
 - **Kiểm tra database**: `supabase/check_all_tables.sql`

@@ -6,26 +6,16 @@ const fs = require("fs"),
   const pg = new PGlite(),
     sql = (x) => pg.exec(x),
     q = async (x) => (await pg.query(x)).rows;
+  const schema = fs.readFileSync("supabase/schema.sql", "utf8");
+  const m = schema.slice(schema.indexOf("-- BEGIN ZALO_REPORTS_AND_LINKING"), schema.indexOf("-- END ZALO_REPORTS_AND_LINKING"));
   await sql(
     "create role anon;create role authenticated;create role service_role;create table student_profiles(id uuid primary key,full_name text);create view zalo_active as select * from student_profiles; create table submissions(id uuid primary key,assignment_id uuid,score numeric,status text,student_name text,submitted_at timestamptz,duration_seconds integer);",
   );
-  await sql(
-    fs
-      .readFileSync("supabase/migrations/20261221000100_zalo_bot.sql", "utf8")
-      .split("create index zalo_by_link")[0] + "commit;",
-  );
+  await sql(schema.slice(schema.indexOf("create table public.zalo_config"), schema.indexOf("create index zalo_by_link")));
   await sql(
     "create table students(id uuid primary key,name text,salary_per_session integer);create table teaching_sessions(student_id uuid,teaching_date date,subject text);create table assignments(id uuid,title text,due_at timestamptz,is_hidden boolean);create table assignment_assignments(student_id uuid,assignment_id uuid);create table questions(assignment_id uuid,type text);create table schedule_registrations(student_id uuid,available_schedule_id uuid);create table available_schedules(id uuid,day_of_week int,shift_id uuid);create table shifts(id uuid,name text);",
   );
-  const base = fs.readFileSync(
-    "supabase/migrations/20261221001000_zalo_admin.sql",
-    "utf8",
-  );
-  await sql(base);
-  const m = fs.readFileSync(
-    "supabase/migrations/20261221001100_zalo_reports_and_linking.sql",
-    "utf8",
-  );
+  await sql(schema.slice(schema.indexOf("create table public.zalo_admins"),schema.indexOf("-- BEGIN ZALO_REPORTS_AND_LINKING")));
   await sql(m);
   await sql(
     "update zalo_config set enabled=true;insert into student_profiles values(gen_random_uuid(),'Minh'),(gen_random_uuid(),'An');insert into students select gen_random_uuid(),full_name,200000 from student_profiles;",
