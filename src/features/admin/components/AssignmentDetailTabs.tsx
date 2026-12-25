@@ -30,6 +30,7 @@ export function AssignmentDetailTabs({ assignmentId, initialAssignment, initialQ
   const askConfirmation = useConfirmation();
   const params = useSearchParams();
   const active = tabs.find((tab) => tab.id === params.get("tab")) ?? tabs[0];
+  const sid = params.get("sid");
   const [assignmentDraft, setAssignmentDraft] = useState(false);
   const isQuiz = initialAssignment?.type === "QUIZ";
   const hidden = Boolean(initialAssignment.isHidden);
@@ -67,7 +68,7 @@ export function AssignmentDetailTabs({ assignmentId, initialAssignment, initialQ
           </>
         )}
         {active.id === "assign" && <AssignTab key={assignmentId} assignmentId={assignmentId} hidden={hidden} onDirtyChange={setAssignmentDraft} />}
-        {active.id === "students" && <StudentSessionsTab assignmentId={assignmentId} />}
+        {active.id === "students" && <StudentSessionsTab assignmentId={assignmentId} submissionId={sid} />}
       </div>
     </div>
   );

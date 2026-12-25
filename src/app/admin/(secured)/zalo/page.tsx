@@ -713,7 +713,7 @@ export default function ZaloAdmin() {
                     </label>
                   ))}
                 </div>
-                <p className="rounded-2xl bg-blue-50 p-3 leading-relaxed dark:bg-blue-950">Một ca còn chờ, nhắn <b>TOÁN</b> hoặc <b>LÝ</b>. Nhiều ca, nhắn <b>12T 13L 14N</b> theo mã ca, N là nghỉ. Dùng <b>/diemdanh</b> để xem 7 ngày gần nhất.</p>
+                <p className="rounded-2xl bg-blue-50 p-3 leading-relaxed dark:bg-blue-950">Một ca: <b>TOÁN</b>, <b>LÝ</b> hoặc <b>NGHỈ</b>. Nhiều ca: ghép mã với T, L hoặc N, ví dụ <b>12T 13L 14N</b>. Nhắn <b>/diemdanh</b> để xem các ca còn thiếu trong 7 ngày qua.</p>
               </>}
               <div className="flex flex-wrap gap-2">
                 <Button variant="brand" type="submit" disabled={busy}>{admin.state === "pending" ? "Duyệt quản trị" : "Lưu thông báo"}</Button>

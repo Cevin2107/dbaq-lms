@@ -28,7 +28,7 @@ import {
   LogOut
 } from "lucide-react";
 
-export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
+export function StudentSessionsTab({ assignmentId, submissionId }: { assignmentId: string; submissionId?: string | null }) {
   const askConfirmation = useConfirmation();
   const { addToast } = useToast();
   const queryClient = useQueryClient();
@@ -381,6 +381,11 @@ export function StudentSessionsTab({ assignmentId }: { assignmentId: string }) {
         </div>
       )}
       {/* Detail Modal - Glassmorphic */}
+      {submissionId && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(submissionId) && (
+        <StudentWorkReview key={submissionId} item={{ type: "submission", id: submissionId }}
+          studentName="Bài nộp" status="submitted" liveInterval={8000} onGraded={refetch}
+          onClose={() => window.history.replaceState(null, "", "?tab=students")} />
+      )}
       {selectedSessionId && (() => {
         const session = sessions.find((entry: any) => entry.id === selectedSessionId) ?? selectedSession;
         const submissionId = session.submissions?.id || session.submission_id;

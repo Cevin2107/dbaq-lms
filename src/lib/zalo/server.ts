@@ -175,8 +175,8 @@ async function render(job: Job, cfg: Settings) {
       .eq("id", p.adminId ?? p.verifyAdmin).eq("chat_id", job.chat_id).maybeSingle());
     if (p.verifyAdmin) {
       if (admin?.state !== "pending" || !admin.code || Date.parse(admin.requested_at) < Date.now()-600000) return;
-      return { chat: job.chat_id, text: "Yêu cầu đã gửi. Mã duyệt quản trị: " + admin.code +
-        "\nNhập mã trong Admin → Zalo Bot → Cài đặt trong 10 phút. Không chia sẻ mã này." };
+      return { chat: job.chat_id, text: "Anh Quân ơi, mã duyệt Zalo của mình là " + admin.code +
+        "\nMã có hiệu lực 10 phút. Vào Admin → Zalo Bot → Cài đặt để nhập mã nhé. Đừng chia sẻ mã này." };
     }
     if (admin?.state !== "approved" || (p.category && admin.preferences?.[p.category] === false)) return;
     return { chat: job.chat_id, text: p.text };

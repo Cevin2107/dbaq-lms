@@ -55,7 +55,7 @@ export function automaticStyles(text: string): Run[] {
       if (urgent) mark(line, "b", "c_db342e");
       else if (line.startsWith("🕒")) mark(line, "b", "c_f27806");
     } else if (!line.startsWith("❗") && !line.includes("://")) {
-      for (const m of line.matchAll(/#\d+|TOÁN|LÝ|\/diemdanh|Chưa nộp|Đã nộp|Điểm TB|đã nhận yêu cầu|đã gửi yêu cầu|đã liên kết|họ tên đầy đủ|số tương ứng|XÁC NHẬN|HỦY|\/start|\/help|\d+\/\d+ bài|\d+ giờ(?: \d+ phút)?|buổi (?:sáng|chiều|tối)/gu)) mark(m[0], "b");
+      for (const m of line.matchAll(/#\d+|TOÁN|LÝ|NGHỈ|Học phí dự kiến|\/diemdanh|Chưa nộp|Đã nộp|Điểm TB|đã nhận yêu cầu|đã gửi yêu cầu|đã liên kết|họ tên đầy đủ|số tương ứng|XÁC NHẬN|HỦY|\/start|\/help|\d+\/\d+ bài|\d+ giờ(?: \d+ phút)?|buổi (?:sáng|chiều|tối)/gu)) mark(m[0], "b");
       for (const m of line.matchAll(/\d{2}:\d{2}–\d{2}:\d{2}|\d{2}\/\d{2}\/\d{4}/g)) mark(m[0], "b");
     }
     const score = line.match(/(\d+(?:[.,]\d+)?)\/10(?=\s|$)/);
