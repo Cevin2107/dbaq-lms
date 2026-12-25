@@ -43,12 +43,13 @@ export function automaticStyles(text: string): Run[] {
       const pos = offset + line.indexOf(value);
       cells.fill(styles, pos, pos + value.length);
     };
-    if (!offset && /^(📋|✅|📅|📊|📚|⏰|🗓️?|⚠️?|⌛|🔔)/u.test(line)) mark(line, "b", "f_18");
+    if (!offset && /^(🎓|📋|✅|📅|📊|📚|⏰|🗓️?|⚠️?|⌛|🔔)/u.test(line)) mark(line, "b", "f_18");
+    else if (/^\d{2} · /.test(line)) mark(line.slice(0, 2), "b");
     else if (/^(🔷|👉)/u.test(line)) mark(line, "b");
     else if (/^(?:\d️⃣){2} /u.test(line)) mark(line.replace(/ \([^()]*\)$/, ""), "b");
     else if (/^(Tuần tới|Em làm tốt|Em nhớ chuẩn bị|Nếu còn bài|❗)/u.test(line)) mark(line, "i");
     else if (/^(Chào em!|Tài khoản|Em đã hoàn thành)/.test(line)) mark(line.split(/[!·]/)[0], "b");
-    else if (/^\//.test(line)) mark(line.split(" ")[0], "b");
+    else if (/^\//.test(line)) mark(line.match(/^\/lenh [1-5]\b/)?.[0] ?? line.split(" ")[0], "b");
     if (/^(?:🕒 )?(?:🟠 |🟢 )?(?:Hạn|Còn hạn|Hôm nay|Ngày mai)/u.test(line)) {
       const urgent = line.includes("hôm nay") || text.startsWith("⌛") || text.includes("BÀI TẬP ĐÃ HẾT HẠN");
       // Long assignment lists stay neutral except for deadlines today.

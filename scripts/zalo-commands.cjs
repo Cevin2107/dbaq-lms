@@ -81,7 +81,19 @@ async function apply(msg) {
     "/thongkebai Đề A",
   ])
     assert.ok(await say(cmd));
+  const menu = await say("/menu");
+  assert.equal(menu.match(/^\d{2} · /gm).length, 15);
+  for (let i=1;i<=9;i++) assert.equal(await say(String(i)),await say("0"+i));
+  for (let i=1;i<=5;i++) assert.match(await say("/lenh "+i),/^📋|^📚|^📅/);
+  assert.match(await say("5"), /\/giaobai Đề A \| Lớp 11/);
+  assert.match(await say("13"), /\/guitin An Minh/);
+  assert.match(await say("14"), /Chờ duyệt/);
+  assert.match(await say("15"), /Còn 50 lượt/);
+  assert.match(await say("/doica"),/2 Ca 1 \| 3 Ca 2/);
+  assert.match(await say("/hoso Sai tên"),/\/hocsinh/);
   await apply("/duyet An Minh");
+  assert.doesNotMatch(await say("/nhatky"),/\bdone\b|\/duyet/);
+  assert.doesNotMatch(await say("/lienket"),/\bapproved\b/);
   await apply("/xeplop An Minh | 11");
   await apply("Giao bài Đề A cho lớp 11");
   await apply("/giaobai de a | An Minh, Hà");

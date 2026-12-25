@@ -59,6 +59,16 @@ Thêm mục Zalo Bot vào Admin. Cấu hình, duyệt, gửi thủ công có xá
 
 Bản nâng cấp yêu cầu đã có bảng zalo_admins. Trong Supabase SQL Editor chạy phần từ BEGIN ZALO_REPORTS_AND_LINKING đến END ZALO_REPORTS_AND_LINKING của supabase/schema.sql trong một giao dịch. Không chạy lại cả schema trên dữ liệu cũ. Giữ cron và Vault đã cấu hình. Vào Zalo Bot → Cài đặt để kiểm tra các công tắc quản trị, báo điểm danh trên web và đồng bộ tháng. Các quyền này mặc định bật cho tài khoản quản trị đã duyệt. Nút hủy liên kết thu hồi quyền quản trị.
 
+### Tra cứu trên điện thoại
+
+Nhắn /menu rồi chọn từ 1 đến 15. Số 7 và 07 cùng mở lịch dạy tuần này. Nhắn /lenh để tìm hướng dẫn, sau đó gửi nguyên lệnh của nhóm cần xem.
+
+- /lenh 1 · Giao bài, sửa bài và gia hạn
+- /lenh 2 · Bài nộp và điểm
+- /lenh 3 · Lịch dạy và điểm danh
+- /lenh 4 · Học sinh và học phí
+- /lenh 5 · Tin nhắn và liên kết
+
 ### Ví dụ
 
 - /menu, /lenh, /tongquan, /tuan, /thang, /nhatky
