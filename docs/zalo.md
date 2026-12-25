@@ -54,3 +54,27 @@ Thêm mục Zalo Bot vào Admin. Cấu hình, duyệt, gửi thủ công có xá
 - npx tsc --noEmit và npm run build thành công. Build còn cảnh báo dependency isQuiz trong QuestionEditorModal có sẵn và dữ liệu Browserslist cũ.
 - Chạy lại cả hai script Zalo, bản build production cục bộ và 5 tab trên Edge sau sửa giao diện. Không còn lỗi hydration trong lượt thử cuối. Ảnh giao diện dùng dữ liệu giả.
 - Không push, không deploy, không chạy SQL trên dự án thật, không đăng ký webhook hoặc gửi tin thật. Còn phải thử tích hợp trên hạ tầng đã được cấp phép và đối chiếu hạn mức thực tế.
+
+## Quản trị qua hội thoại riêng
+
+Bản nâng cấp yêu cầu đã có bảng zalo_admins. Trong Supabase SQL Editor chạy phần từ BEGIN ZALO_REPORTS_AND_LINKING đến END ZALO_REPORTS_AND_LINKING của supabase/schema.sql trong một giao dịch. Không chạy lại cả schema trên dữ liệu cũ. Giữ cron và Vault đã cấu hình. Vào Zalo Bot → Cài đặt để kiểm tra các công tắc quản trị, báo điểm danh trên web và đồng bộ tháng. Các quyền này mặc định bật cho tài khoản quản trị đã duyệt. Nút hủy liên kết thu hồi quyền quản trị.
+
+### Ví dụ
+
+- /menu, /lenh, /tongquan, /tuan, /thang, /nhatky
+- /xeplop An Minh | 11 — xếp nhóm riêng cho bot, /hocsinh để kiểm tra.
+- /giaobai Đề A; Đề B | Lớp 11 hoặc /giaobai Đề A | An Minh, Gia Hân
+- /giahan Đề A; Đề B | mai 22:00 — đổi hạn cho cả bài. Chỉ gửi cho em chưa nộp và được bật nhận tin.
+- /suabai Đề A | phút | 45 hoặc /suabai Đề A | Tên mới
+- /suadiem Đề A | An Minh | 8,5 — sửa tổng điểm trên thang 10. Chấm từng câu trên web. Nếu chấm lại từng câu, hệ thống tính lại tổng.
+- /guiketqua An Minh | Đề A — cần bật báo điểm, có bài nộp đã xác minh và được công bố.
+- /hoso An Minh rồi nhắn “Nhắc em ấy đi” trong 5 phút.
+- /guitin Lớp 11 | Nội dung, /guilich An Minh | tuần tới, /nhacbai tất cả
+- /moca 2 | Ca 1, /themca An Minh | 2 Ca 1, /doica An Minh | 2 Ca 1 | 5 Ca 2, /xoaca An Minh | 5 Ca 2. Đây là lịch cố định, thứ hai đến Chủ nhật là 2 đến 8. Tên ca phải khớp cài đặt. /dongca chỉ đóng ca trống.
+- /dongbo để đồng bộ lịch tháng hiện tại. Từ 07:00 ngày 1 theo giờ Việt Nam, cron hỏi một lần. Trả lời ĐỒNG BỘ MM/YYYY trong ngày theo mẫu bot gửi. Webhook và cron cùng dùng cơ chế nhận việc một lần.
+- /hocphi, /chuadong, /dadong An Minh | 500000, /dongmotphan An Minh | 200000. Mỗi lần ghi thu cộng thêm số tiền vào tháng hiện tại. Số buổi nhân với đơn giá hiện hành, không khóa đơn giá quá khứ. Khi đã ghi thu, cần giữ hồ sơ lịch dạy để đối chiếu.
+- /hoantac hỗ trợ khoản thu và chỉnh thông tin một bài trong 5 phút nếu dữ liệu chưa đổi. Tin đã phát không thu hồi được.
+
+Nhắn XÁC NHẬN kèm mã nếu bot yêu cầu hoặc HỦY. Khi có lệnh mới, bản xem trước cũ bị hủy. Điểm danh theo mã vẫn ghi trực tiếp như trước. Tin nhắn đầu vào tối đa 160 ký tự. Gõ /lenh để tra cú pháp. Các lệnh yêu cầu đăng nhập web chỉ trả đường dẫn, không tự cấp quyền. Không tạo bài, tạo quiz hay nhân bản qua bot.
+
+Kiểm thử độc lập với node scripts/zalo-commands.cjs cùng môi trường PGlite đã mô tả ở trên.

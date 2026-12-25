@@ -36,6 +36,7 @@ type Job = {
   sentText: string | null;
 };
 type Data = {
+  actions?: {id:string;summary:string;status:string;created_at:string;result:string|null}[] | null;
   admins?: {id: string; display_name: string; state: string; requested_at: string; preferences: Record<string, boolean>}[] | null;
   links: LinkRow[];
   jobs: Job[];
@@ -68,7 +69,11 @@ const status: Record<string, string> = {
   unknown: "Chưa rõ kết quả",
   skipped: "Bỏ qua",
 };
-const adminKinds: Record<string, string> = { ...adminAlerts, reply: "Điểm danh", verify: "Mã duyệt quản trị" };
+const actionLabels: Record<string,string> = {
+  preview:"Chờ xác nhận", done:"Đã thực hiện", cancelled:"Đã hủy", conflict:"Dữ liệu đã đổi",
+  failed:"Cần kiểm tra", queued:"Chờ xử lý", running:"Đang xử lý", expired:"Hết hạn",
+};
+const adminKinds: Record<string, string> = { ...adminAlerts, reply: "Phản hồi quản trị", verify: "Mã duyệt quản trị" };
 const kinds: Record<string, string> = {
   ...labels,
   lesson: "Nhắc giờ học (cũ)",
@@ -693,12 +698,13 @@ export default function ZaloAdmin() {
           <h2 className="text-lg font-bold">Zalo của quản trị viên</h2>
           {data.admins == null ? <p>Chưa kết nối được dữ liệu quản trị. Kiểm tra phần quản trị Zalo trong supabase/schema.sql.</p> :
             !data.admins.some(a => a.state === "approved") && <p>Nhắn riêng cho bot lần lượt <b>/start</b> → <b>admin</b> → <b>XÁC NHẬN</b>. Nhấn Làm mới rồi nhập mã bot gửi trong 10 phút.</p>}
+          {data.actions == null && <p className="text-amber-700 dark:text-amber-300">Chưa đọc được nhật ký. Kiểm tra phần ZALO_COMMANDS trong schema.sql.</p>}
           {data.admins?.map(admin => (
             <form key={admin.id} className="space-y-3 rounded-2xl border border-slate-200 p-4 dark:border-white/10"
               onSubmit={e => {
                 e.preventDefault();
                 const form = new FormData(e.currentTarget);
-                if (admin.state === "pending") void act("admin-link", {id: admin.id, decision:"approve", code:form.get("code")}, "Cho phép tài khoản này nhận điểm, danh sách học sinh và ghi buổi dạy?");
+                if (admin.state === "pending") void act("admin-link", {id: admin.id, decision:"approve", code:form.get("code")}, "Cho phép tài khoản này xem thông tin học sinh, thay đổi bài tập, điểm, lịch học, học phí và gửi tin?");
                 else void act("admin-link", {id:admin.id, decision:"preferences",
                   preferences:Object.fromEntries(Object.keys(adminAlerts).map(k=>[k,form.has(k)]))});
               }}>
@@ -713,7 +719,7 @@ export default function ZaloAdmin() {
                     </label>
                   ))}
                 </div>
-                <p className="rounded-2xl bg-blue-50 p-3 leading-relaxed dark:bg-blue-950">Một ca: <b>TOÁN</b>, <b>LÝ</b> hoặc <b>NGHỈ</b>. Nhiều ca: ghép mã với T, L hoặc N, ví dụ <b>12T 13L 14N</b>. Nhắn <b>/diemdanh</b> để xem các ca còn thiếu trong 7 ngày qua.</p>
+                <p className="rounded-2xl bg-blue-50 p-3 leading-relaxed dark:bg-blue-950">Nhắn <b>/menu</b> để quản trị hoặc <b>/lenh</b> để xem cú pháp. Một ca: <b>TOÁN</b>, <b>LÝ</b> hoặc <b>NGHỈ</b>. Nhiều ca: ghép mã với T, L hoặc N, ví dụ <b>12T 13L 14N</b>. Nhắn <b>/diemdanh</b> để xem các ca còn thiếu trong 7 ngày qua.</p>
               </>}
               <div className="flex flex-wrap gap-2">
                 <Button variant="brand" type="submit" disabled={busy}>{admin.state === "pending" ? "Duyệt quản trị" : "Lưu thông báo"}</Button>
@@ -723,6 +729,20 @@ export default function ZaloAdmin() {
               </div>
             </form>
           ))}
+          {!!data.actions?.length && (
+            <details className="rounded-2xl border border-slate-200 p-4 dark:border-white/10">
+              <summary className="cursor-pointer font-semibold">Nhật ký thao tác qua Zalo</summary>
+              <ul className="mt-3 divide-y divide-slate-200 dark:divide-white/10">
+                {data.actions.map(entry => (
+                  <li key={entry.id} className="space-y-1 py-3 [overflow-wrap:anywhere]">
+                    <p>{entry.summary}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{date(entry.created_at)} · {actionLabels[entry.status] ?? entry.status}</p>
+                    {entry.result && <p>{entry.result}</p>}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </section>
       )}
       {tab === 5 && (

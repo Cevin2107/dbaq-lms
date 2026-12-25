@@ -17,7 +17,8 @@ async function listLinks() {
 export async function GET() {
   if (!(await checkAdminAuth())) return fail("Cần đăng nhập", 401);
   try {
-    const [admins, c, links, jobs, counts] = await Promise.all([
+    const [history, admins, c, links, jobs, counts] = await Promise.all([
+      db().from("zalo_actions").select("id,summary,status,created_at,result").order("created_at",{ascending:false}).limit(30),
       db().from("zalo_admins").select("id,display_name,state,requested_at,preferences")
         .or("state.eq.approved,and(state.eq.pending,requested_at.gt." + new Date(Date.now()-600000).toISOString() + ")"),
       config(),
@@ -39,7 +40,7 @@ export async function GET() {
     ]);
     return Response.json(
       {
-        admins: admins.data, c, links, counts, live: live(), configured: !!process.env.ZALO_BOT_TOKEN,
+        actions: history.data, admins: admins.data, c, links, counts, live: live(), configured: !!process.env.ZALO_BOT_TOKEN,
         jobs: jobs?.map(({ payload, ...job }) => ({
           ...job,
           admin: payload?.adminId ? payload.category : payload?.verifyAdmin ? "verify" : undefined,

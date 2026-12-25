@@ -1369,6 +1369,424 @@ begin
 end $$;
 revoke all on function public.zalo_pending_lessons(uuid) from public,anon,authenticated;
 
+
+-- BEGIN ZALO_COMMANDS
+create table if not exists public.zalo_classes(
+ student_id uuid primary key references student_profiles on delete cascade,
+ grade smallint not null check(grade between 1 and 12)
+);
+alter table public.zalo_classes enable row level security;
+revoke all on public.zalo_classes from public,anon,authenticated;
+create table if not exists public.zalo_actions(
+ id uuid primary key default gen_random_uuid(), admin_id uuid not null, event_id text unique not null,
+ action text not null, summary text not null, args jsonb not null default '{}',
+ status text not null default 'preview', created_at timestamptz not null default now(), result text
+);
+create index if not exists zalo_action_recent on public.zalo_actions(admin_id,created_at desc);
+create table if not exists public.zalo_payments(
+ id uuid primary key, student_id uuid references students not null, period date not null, amount bigint not null check(amount>0),
+ created_at timestamptz default now()
+);
+alter table public.zalo_actions enable row level security;
+alter table public.zalo_payments enable row level security;
+revoke all on public.zalo_actions,public.zalo_payments from public,anon,authenticated;
+grant select,update on public.zalo_actions to service_role;
+
+-- Claim a confirmed calendar action only for a currently approved, enabled administrator.
+create or replace function public.zalo_claim_calendar() returns setof public.zalo_actions
+language sql security definer set search_path=public,pg_temp as $$
+ update zalo_actions set status='running' where id=(
+ select t.id from zalo_actions t join zalo_admins a on a.id=t.admin_id
+ where t.status='queued' and t.action in ('dongbo','themca','doica','xoaca')
+ and t.created_at>now()-interval '10 minutes' and a.state='approved'
+ and a.preferences->'commands' is distinct from 'false'::jsonb and exists(select from zalo_config where enabled)
+ order by t.created_at limit 1 for update of t skip locked
+ ) returning *
+$$;
+revoke all on function public.zalo_claim_calendar() from public,anon,authenticated;
+grant execute on function public.zalo_claim_calendar() to service_role;
+create or replace function public.zalo_web_attendance() returns trigger
+language plpgsql security definer set search_path=public,pg_temp as $$
+declare a zalo_admins; pupil text;
+begin
+ if current_setting('dbaq.bot_mark',true)='yes' or not exists(select from zalo_config where enabled) then return new; end if;
+ select * into a from zalo_admins where state='approved';
+ if not found then return new; end if;
+ select name into pupil from students where id=new.student_id;
+ perform zalo_admin_send(a,'webAttendance',new.id::text,E'✅ ĐÃ ĐIỂM DANH TRÊN WEB\n'||pupil||' · '||
+ case new.subject when 'Toan' then 'Toán' when 'Ly' then 'Vật lý' else 'Hóa' end||' · '||to_char(new.teaching_date,'DD/MM/YYYY'),now()+interval '1 day');
+ insert into zalo_events(id) values(txid_current()) on conflict do nothing;
+ return new;
+end $$;
+drop trigger if exists zalo_web_mark on teaching_sessions;
+create trigger zalo_web_mark after insert on teaching_sessions for each row execute function zalo_web_attendance();
+
+create or replace function public.zalo_key(t text) returns text language sql immutable as $$
+ select trim(regexp_replace(translate(lower(t),'áàảãạăắằẳẵặâấầẩẫậéèẻẽẹêếềểễệíìỉĩịóòỏõọôốồổỗộơớờởỡợúùủũụưứừửữựýỳỷỹỵđ',
+ repeat('a',17)||repeat('e',11)||repeat('i',5)||repeat('o',17)||repeat('u',11)||repeat('y',5)||'d'),'[[:space:]]+',' ','g'))
+$$;
+
+create or replace function public.zalo_execute(a zalo_admins, task zalo_actions) returns text
+language plpgsql set search_path=public,pg_temp as $$
+declare j jsonb:=task.args; op text:=task.action; target uuid:=(j->>'target')::uuid; n int; affected int;
+begin
+ if j?'batch' then
+   if op='giaobai' then
+     insert into assignment_assignments(assignment_id,student_id)
+     select b.id,p.id from assignments b join jsonb_array_elements(j->'batch') x on to_jsonb(b)=x->'before'
+     cross join lateral jsonb_array_elements_text(x->'students') student
+     join zalo_active p on p.id=student::uuid on conflict do nothing;
+   elsif op in ('giahan','congbo','andiem','anbai','hienbai') then
+     update assignments b set
+       due_at=case when op='giahan' then (j->>'due')::timestamptz else due_at end,
+       is_hidden=case when op in ('anbai','hienbai') then op='anbai' else is_hidden end,
+       hide_score=case when op in ('andiem','congbo') then op='andiem' else hide_score end,updated_at=now()
+     from jsonb_array_elements(j->'batch') x where to_jsonb(b)=x->'before' and (op<>'giahan' or (j->>'due')::timestamptz>now());
+   else raise no_data_found; end if;
+   get diagnostics affected=row_count;
+   if affected<>(j->>'count')::int then raise no_data_found; end if;
+   return '✅ Đã cập nhật '||affected||' mục.'||E'\n'||task.summary;
+ elsif op='xeplop' then
+   insert into zalo_classes(student_id,grade) values(target,(j->>'grade')::int)
+   on conflict(student_id) do update set grade=excluded.grade;
+ elsif op='restore' then
+   update assignments b set title=j->'old'->>'title',due_at=(j->'old'->>'due_at')::timestamptz,
+    duration_minutes=(j->'old'->>'duration_minutes')::int,total_score=(j->'old'->>'total_score')::numeric,
+    is_hidden=(j->'old'->>'is_hidden')::boolean,hide_score=(j->'old'->>'hide_score')::boolean,updated_at=now()
+    where b.id=target and to_jsonb(b)=j->'before';
+ elsif op in ('dongbo','themca','doica','xoaca') then
+   update zalo_actions set status='queued' where id=task.id;
+   return 'Đang xử lý. Mình sẽ báo kết quả cho Anh Quân ngay khi xong.';
+ elsif op in ('giahan','anbai','hienbai','congbo','andiem','suabai') then
+   update assignments b set
+     due_at=case when op='giahan' then (j->>'due')::timestamptz else due_at end,
+     is_hidden=case when op in ('anbai','hienbai') then op='anbai' else is_hidden end,
+     hide_score=case when op in ('andiem','congbo') then op='andiem' else hide_score end,
+     title=coalesce(j->>'title',title),
+     duration_minutes=case when j?'duration' then (j->>'duration')::int else duration_minutes end,
+     total_score=coalesce((j->>'total')::numeric,total_score),updated_at=now()
+   where b.id=target and to_jsonb(b)=j->'before' and (op<>'giahan' or (j->>'due')::timestamptz>now());
+ elsif op='giaobai' then
+   insert into assignment_assignments(assignment_id,student_id)
+   select b.id,p.id from assignments b cross join zalo_active p where b.id=target and to_jsonb(b)=j->'before'
+    and p.id in (select value::uuid from jsonb_array_elements_text(j->'ids')) on conflict do nothing;
+ elsif op='thubai' then
+   delete from assignment_assignments where assignment_id=target and id in (select value::uuid from jsonb_array_elements_text(j->'ids'));
+ elsif op in ('duyet','tuchoi','huylienket','batnhac','tatnhac') then
+   update zalo_links l set state=case op when 'duyet' then 'approved' when 'tuchoi' then 'rejected' when 'huylienket' then 'revoked' else state end,
+    paused=case when op in ('batnhac','tatnhac') then op='tatnhac' else paused end,
+    approved_at=case when op='duyet' then now() else approved_at end,changed_at=now()
+    where id=target and state=j->>'state' and changed_at is not distinct from (j->>'changed')::timestamptz;
+ elsif op in ('nhacbai','nhachan','guilich','guitin','guilai','guiketqua') then
+   insert into zalo_jobs(link_id,dedup,kind,payload)
+   select l.id,'command:'||task.id||':'||l.id,j->>'kind',j->'payload' from zalo_links l
+   where l.id in (select value::uuid from jsonb_array_elements_text(j->'ids')) and l.state='approved' and not l.paused and not l.opted_out;
+ elsif op='moca' then
+   insert into available_schedules(day_of_week,shift_id) values((j->>'day')::int,target);
+ elsif op='dongca' then
+   lock table schedule_registrations in share row exclusive mode;
+   delete from available_schedules where id=target and not exists(select from schedule_registrations where available_schedule_id=target);
+ elsif op='suagia' then
+   update students set salary_per_session=(j->>'amount')::int where id=target and salary_per_session=(j->>'old')::int;
+ elsif op in ('dadong','dongmotphan') then
+   insert into zalo_payments(id,student_id,period,amount) values(task.id,target,(j->>'period')::date,(j->>'amount')::bigint);
+ elsif op='hoantac' then
+   delete from zalo_payments where id=target;
+ elsif op='suadiemdanh' then
+   update teaching_sessions set subject=j->>'subject' where id=target and subject=j->>'old';
+ elsif op in ('suadiem','chamdiem') then
+   update submissions s set score=(j->>'score')::numeric,status='scored' where id=target and to_jsonb(s)=j->'before';
+ else return 'Lệnh chưa được hỗ trợ.'; end if;
+ get diagnostics n=row_count;
+ if n<>coalesce(jsonb_array_length(j->'ids'),1) then raise exception 'stale' using errcode='P0002'; end if;
+ if op in ('giahan','anbai','hienbai','congbo','andiem','suabai') then
+   update zalo_actions set args=args||jsonb_build_object('after',(select to_jsonb(b) from assignments b where b.id=target)) where id=task.id;
+ end if;
+ return '✅ '||case when j?'kind' then 'Đã xếp hàng gửi' else 'Đã cập nhật' end||E'\n'||task.summary;
+end $$;
+
+create or replace function public.zalo_command(a zalo_admins,eid text,raw text) returns text
+language plpgsql set search_path=public,pg_temp set timezone='Asia/Ho_Chi_Minh' as $$
+declare
+ msg text:=trim(raw); k text:=zalo_key(msg); op text; arg text; parts text[]; q text; v text; w text;
+ today date:=current_date; firstday date:=date_trunc('month',today)::date; monday date:=date_trunc('week',today)::date;
+ base text:='https://dbaq-lms.vercel.app'; task zalo_actions; j jsonb:='{}'; body text; note text; pass text;
+ b assignments; st students; person student_profiles; ids uuid[]; names text; rec record; due timestamptz;
+ sid uuid; dest uuid; original uuid; group_titles text[]; member_ids uuid[]; batch jsonb:='[]'; affected int:=0; atime text; sub submissions; l zalo_links; keyid uuid:=gen_random_uuid();
+begin
+ if a.preferences->'commands'='false'::jsonb then return 'Quản trị qua Zalo đang tắt. Anh Quân có thể bật lại trong Cài đặt trên web.'; end if;
+ if k='dong bo '||to_char(today,'MM/YYYY') and exists(select from zalo_jobs where
+ dedup='admin:'||a.id||':sync:'||to_char(today,'YYYY-MM')||':0' and state='sent' and expires>now()) then
+   if exists(select from zalo_actions where admin_id=a.id and action='dongbo' and args->>'period'=to_char(today,'YYYY-MM')
+      and status in ('queued','running','done')) then return 'Tháng này đã có yêu cầu đồng bộ. Nhắn /nhatky để kiểm tra nhé.'; end if;
+   insert into zalo_actions(admin_id,event_id,action,summary,status,args) values(a.id,eid,'dongbo','Đồng bộ lịch tháng '||to_char(today,'MM/YYYY'),'queued',jsonb_build_object('period',to_char(today,'YYYY-MM')));
+   return 'Đang đồng bộ lịch tháng '||to_char(today,'MM/YYYY')||'. Mình sẽ báo khi xong.';
+ end if;
+ if k in ('xac nhan','huy') or k ~ '^xac nhan [a-f0-9]{6}$' then
+   select * into task from zalo_actions where admin_id=a.id and status='preview' for update;
+   if not found then return 'Không có thao tác chờ xác nhận.'; end if;
+   if k='huy' or task.created_at<now()-interval '5 minutes' then
+     update zalo_actions set status='cancelled' where id=task.id;
+     return 'Đã hủy yêu cầu. Chưa thay đổi dữ liệu.';
+   end if;
+   if k<>task.args->>'pass' then return 'Anh Quân kiểm tra lại mã xác nhận nhé.'; end if;
+   begin
+     update zalo_actions set status='done' where id=task.id;
+     body:=zalo_execute(a,task);
+   exception when integrity_constraint_violation or no_data_found then
+     update zalo_actions set status='conflict' where id=task.id;
+     return 'Dữ liệu đã thay đổi hoặc bị trùng. Anh Quân kiểm tra lại nhé.';
+   end;
+   return body;
+ end if;
+ msg:=case k when '01' then '/tongquan' when '02' then '/tuan' when '03' then '/thang' when '04' then '/baitap'
+ when '05' then '/giaobai' when '06' then '/bainop' when '07' then '/lich' when '08' then '/diemdanh'
+ when '09' then '/catrong' when '10' then '/hocsinh' when '11' then '/danglam' when '12' then '/hocphi'
+ when '13' then '/guitin' when '14' then '/lienket' when '15' then '/hanmuc' else msg end;
+ if k in ('nhac em ay','nhac em ay di','nhac bai em ay','gui lich em ay') then
+   select p.full_name into names from zalo_dialogs d join student_profiles p on p.id=d.picked where d.chat_id=a.chat_id and d.expires>now();
+   if names is null then return 'Anh Quân nhắn /hoso Họ tên trước nhé.'; end if;
+   msg:=case when k='gui lich em ay' then '/guilich ' else '/nhacbai ' end||names;
+ end if;
+ if k like 'nhac bai %' and k<>'nhac bai em ay' then msg:='/nhacbai '||substr(msg,10); end if;
+ if k like 'gui lich cho %' then msg:='/guilich '||substr(msg,14); end if;
+ if k like 'gia han %' then msg:='/giahan '||regexp_replace(regexp_replace(substr(msg,9),'^(bài|bai) (tập |tap )?','','i'),' (đến|den) ',' | ','i'); end if;
+ if k like 'giao bai %' then msg:='/giaobai '||regexp_replace(substr(msg,10),' cho (tất cả học sinh |tat ca hoc sinh )?',' | ','i'); end if;
+ if k in ('lich tuan nay','lich tuan toi') then msg:=case when k='lich tuan nay' then '/tuannay' else '/tuantoi' end;
+ elsif k like 'lich %' then msg:='/lich '||substr(msg,6); end if;
+ op:=zalo_key(ltrim(split_part(msg,' ',1),'/')); arg:=trim(substr(msg,length(split_part(msg,' ',1))+1));
+ parts:=regexp_split_to_array(arg,'\s*\|\s*'); q:=zalo_key(coalesce(parts[1],'')); v:=parts[2]; w:=parts[3];
+ if op in ('menu','start','help') then
+ return E'🎓 DBAQ LMS · Anh Quân\n01 Tổng quan · 02 Tuần · 03 Tháng\n04 Bài tập · 05 Giao bài · 06 Bài nộp\n07 Lịch · 08 Điểm danh · 09 Ca trống\n10 Học sinh · 11 Đang làm · 12 Học phí\n13 Gửi tin · 14 Liên kết · 15 Hạn mức\n\nNhắn số hoặc /lenh để xem cú pháp. /nhatky xem các thay đổi.';
+ elsif op='lenh' then
+ return E'📚 /baitap /hethan /chuacham /bainop /danglam\n/link /thongkebai /anbai /hienbai /congbo /andiem + tên bài\n/giahan Bài A; Bài B | 25/12/2027 22:00\n/suabai Bài | Tên mới\n/giaobai hoặc /thubai Bài | Tên, Tên\n/suadiem Bài | Họ tên | 8.5\n📅 /homnay /ngaymai /tuannay /tuantoi /catrong\n/moca hoặc /dongca 2 | Ca 1 (CN = 8)\n/themca hoặc /xoaca Tên | 2 Ca 1\n/doica Tên | 2 Ca 1 | 3 Ca 2\n/dongbo /diemdanh /lichsuday\n/suadiemdanh Mã | Toán\n👥 /hoso /diem + họ tên\n/xeplop Họ tên | 11\n/giaobai Tên bài | Lớp 11\n/hoantac · /nhatky\n/hocphi /chuadong /doanhthu /banggia\n/dadong Tên | Số tiền · /suagia Tên | Giá\n💬 /guitin Tên | Nội dung\n/nhacbai /nhachan /guilich /duyet /tuchoi /huylienket /batnhac /tatnhac + họ tên\n/hangdoi /lichsutin /guilai Mã';
+ elsif op in ('tongquan','tuan','thang') then
+ select '📊 '||to_char(d,'DD/MM')||' – '||to_char(today,'DD/MM')||E'\nBuổi đã dạy: '||(select count(*) from teaching_sessions where teaching_date between d and today)||
+ E'\nBài đã nộp: '||(select count(*) from submissions where submitted_at::date between d and today)||
+ E'\nChờ chấm: '||(select count(*) from submissions where status='pending')||
+ E'\nLiên kết chờ duyệt: '||(select count(*) from zalo_links where state='pending')||
+ E'\nTin lỗi: '||(select count(*) from zalo_jobs where state='failed') into body from (select case op when 'tuan' then monday when 'thang' then firstday else today end d) t;
+ return body;
+ elsif op in ('lich','homnay','ngaymai','tuannay','tuantoi','catrong','lichhs') then
+ if q='hom nay' then op:='homnay';q:=''; elsif q in ('mai','ngay mai') then op:='ngaymai';q:=''; end if;
+ select string_agg(to_char(dt,'DD/MM')||' · '||left(start_time::text,5)||' · '||name||' · '||coalesce(full_name,'Trống'),E'\n' order by dt,start_time) into body
+ from (select monday+(case when op='tuantoi' or (op='ngaymai' and today=monday+6) then 7 else 0 end)+av.day_of_week-2 dt,h.start_time,h.name,p.full_name
+ from available_schedules av join shifts h on av.shift_id=h.id left join schedule_registrations r on r.available_schedule_id=av.id left join student_profiles p on p.id=r.student_id) z
+ where (op<>'homnay' or dt=today) and (op<>'ngaymai' or dt in (today+1,today-6)) and (op<>'catrong' or full_name is null)
+ and (q='' or strpos(zalo_key(full_name),q)>0);
+ return coalesce(body,'Không có ca phù hợp.')||E'\n/dongbo · /themca · /doica · /xoaca';
+ elsif op in ('baitap','hethan') then
+ select string_agg(left(id::text,8)||' · '||title||' · '||coalesce(to_char(due_at,'DD/MM HH24:MI'),'Không hạn')||case when is_hidden then ' · Ẩn' else '' end,E'\n') into body
+ from (select * from assignments where strpos(zalo_key(title),q)>0 and (op<>'hethan' or due_at<now()) order by created_at desc limit 25) x;
+ return coalesce(body,'Không có bài phù hợp.')||E'\n/giahan Tên bài | mai 22:00';
+ elsif op='xeplop' then
+ if coalesce(v,'') !~ '^([1-9]|1[012])$' then return '/xeplop Họ tên | 11'; end if;
+ select * into strict person from student_profiles where zalo_key(full_name)=q;
+ note:=person.full_name||' → Lớp '||v; j:=jsonb_build_object('target',person.id,'grade',v);
+ elsif op in ('hocsinh','tim','hoso','diem','tientrinh') then
+ if q='' or op in ('hocsinh','tim') then
+ select string_agg(full_name||coalesce(' · Lớp '||c.grade,''),E'\n' order by full_name) into body from student_profiles p left join zalo_classes c on c.student_id=p.id where strpos(zalo_key(full_name),q)>0;
+ return coalesce(body,'Chưa có học sinh.')||E'\n/hoso Họ tên';
+ end if;
+ select * into strict person from student_profiles where zalo_key(full_name)=q;
+ select string_agg((x->>'title')||case when x->>'done'='true' then ' · Đã nộp '||coalesce(x->>'score','') else ' · Chưa nộp' end,E'\n') into body from jsonb_array_elements(zalo_snapshot(person.id)->'work') x;
+ update zalo_dialogs set picked=person.id,expires=now()+interval '5 minutes' where chat_id=a.chat_id;
+ return person.full_name||E'\n'||coalesce(body,'Chưa có bài.')||E'\n/nhacbai '||person.full_name;
+ elsif op in ('bainop','chuacham','danglam') then
+ if op='danglam' then
+ select string_agg(s.student_name||' · '||t.title,E'\n') into body from student_sessions s join assignments t on t.id=s.assignment_id where s.status='active' and s.last_activity_at>now()-interval '2 minutes';
+ else
+ select string_agg(student_name||' · '||title||' · '||coalesce(score::text,'Chờ chấm')||E'\n'||base||'/admin/assignments/'||assignment_id||'?tab=students&sid='||id,E'\n') into body
+ from (select s.*,t.title from submissions s join assignments t on t.id=s.assignment_id where (op<>'chuacham' or status='pending') and strpos(zalo_key(t.title),q)>0 order by submitted_at desc limit 10) x;
+ end if;
+ return coalesce(body,'Chưa có kết quả.');
+
+ elsif op in ('lichsuday','buoiday','suadiemdanh') then
+ if op='suadiemdanh' then
+ select t.*,s.name into strict rec from teaching_sessions t join students s on s.id=t.student_id where left(t.id::text,8)=q;
+ if coalesce(zalo_key(v),'') not in ('toan','ly','hoa') then return '/suadiemdanh Mã | Toán hoặc Lý hoặc Hóa'; end if;
+ note:=rec.name||' · '||rec.teaching_date||' · '||rec.subject||' → '||v;
+ j:=jsonb_build_object('target',rec.id,'old',rec.subject,'subject',initcap(zalo_key(v)));
+ else
+ select string_agg(left(t.id::text,8)||' · '||to_char(teaching_date,'DD/MM')||' · '||s.name||' · '||t.subject,E'\n' order by teaching_date desc) into body
+ from teaching_sessions t join students s on s.id=t.student_id where teaching_date between firstday and today and strpos(zalo_key(s.name),q)>0;
+ return coalesce(body,'Chưa ghi buổi dạy nào.');
+ end if;
+ elsif op in ('hocphi','phieuthu','chuadong','doanhthu','banggia') then
+ with fees as (select s.name,s.salary_per_session price,
+ (select count(*) from teaching_sessions where student_id=s.id and teaching_date between firstday and today) lessons,
+ coalesce((select sum(amount_paid.amount) from zalo_payments amount_paid where student_id=s.id and period=firstday),0) paid
+ from students s where strpos(zalo_key(s.name),q)>0)
+ select string_agg(name||' · '||case when op='banggia' then price||'đ/buổi' else lessons||' buổi · '||lessons*price||'đ · Đã thu '||paid||'đ' end,E'\n' order by name)
+ ||E'\nTổng dự kiến '||sum(lessons*price)||'đ · Đã thu '||sum(paid)||'đ' into body from fees where op<>'chuadong' or lessons*price>paid;
+ return coalesce(body,'Không có khoản phù hợp.');
+ elsif op in ('dadong','dongmotphan','suagia') then
+ if coalesce(v,'') !~ '^[1-9][0-9]{0,8}$' then return '/'||op||' Họ tên | Số tiền (VD 500000)'; end if;
+ select * into strict st from students where zalo_key(name)=q;
+ note:=case when op='suagia' then 'Đổi đơn giá mỗi buổi (áp dụng cả buổi cũ)' else 'Ghi thu tháng '||to_char(today,'MM/YYYY') end||' · '||st.name||' · '||v||'đ';
+ j:=jsonb_build_object('target',st.id,'amount',v,'old',st.salary_per_session,'period',firstday);
+ elsif op='hoantac' then
+ select * into strict task from zalo_actions where admin_id=a.id and status='done' and created_at>now()-interval '5 minutes' order by created_at desc limit 1;
+ note:='Hoàn tác · '||task.summary||' (không thu hồi tin đã gửi)';
+ if task.action in ('dadong','dongmotphan') then j:=jsonb_build_object('target',task.id);
+ elsif task.args?'after' then
+   op:='restore';j:=jsonb_build_object('target',task.args->>'target','before',task.args->'after','old',task.args->'before');
+ else return 'Thao tác gần nhất không hỗ trợ hoàn tác.'; end if;
+ elsif op='nhatky' then
+ select string_agg(summary||' · '||status,E'\n') into body from (select * from zalo_actions where admin_id=a.id order by created_at desc limit 10) x;
+ return coalesce(body,'Chưa có thay đổi.');
+ elsif op='hanmuc' then
+ select 'Lượt gửi tháng này: '||used||'/'||budget into body from zalo_config; return body;
+ elsif op in ('hangdoi','lichsutin') then
+ select string_agg(left(id::text,8)||' · '||state||' · '||coalesce(left(payload->>'sentText',120),kind),E'\n') into body
+ from (select * from zalo_jobs where link_id is not null and (op='lichsutin' or state in ('queued','retry','failed')) order by created_at desc limit 10) x;
+ return coalesce(body,'Chưa có tin.');
+ elsif op in ('lienket','duyet','tuchoi','huylienket','batnhac','tatnhac') then
+ if op='lienket' then
+ select string_agg(left(z.id::text,8)||' · '||p.full_name||' ↔ '||z.display_name||' · '||z.state,E'\n') into body from zalo_links z join student_profiles p on p.id=z.student_id where z.state in ('pending','approved');
+ return coalesce(body,'Chưa có liên kết.')||E'\n/duyet Mã · /tuchoi Mã';
+ end if;
+ select z.* into strict l from zalo_links z join student_profiles p on p.id=z.student_id where (zalo_key(p.full_name)=q or left(z.id::text,8)=q)
+ and z.state=case when op in ('duyet','tuchoi') then 'pending' else 'approved' end;
+ select full_name into names from student_profiles where id=l.student_id;
+ note:='/'||op||' · '||names||' ↔ '||l.display_name||' · '||left(l.id::text,8);
+ j:=jsonb_build_object('target',l.id,'changed',l.changed_at,'state',l.state);
+ elsif op in ('nhachan','nhacbai','guilich','guitin','guiketqua','guilai') then
+ if q='' or (op='guitin' and (coalesce(v,'')='' or w is not null)) then return E'/guitin Họ tên | Nội dung\n/nhacbai Họ tên\n/nhachan tất cả\n/guilich Họ tên | tuần tới\n/guiketqua Họ tên | Tên bài · /guilai Mã tin'; end if;
+ if op='guiketqua' and v is not null then
+ select z.id,p.full_name,t.id aid,t.title into strict rec from zalo_links z join zalo_active p on p.id=z.student_id
+ join assignment_assignments aa on aa.student_id=p.id join assignments t on t.id=aa.assignment_id
+ where zalo_key(p.full_name)=q and zalo_key(t.title)=zalo_key(v) and z.state='approved' and not z.paused and not z.opted_out
+ and z.notifications->'results' is distinct from 'false'::jsonb and exists(select from zalo_config where settings->'results'='true'::jsonb)
+ and not t.is_hidden and not t.hide_score and exists(select from submissions u join zalo_owners o on o.submission_id=u.id and o.submitted_at=u.submitted_at
+ where u.assignment_id=t.id and u.status='scored' and u.score is not null and o.student_id=p.id);
+ select value into strict j from jsonb_array_elements(zalo_snapshot((select student_id from zalo_links where id=rec.id))->'work')
+ where value->>'id'=rec.aid::text and value->>'score' is not null;
+ j:=jsonb_build_object('kind','results','payload',jsonb_build_object('id',rec.aid,'score',j->'score'));sid:=rec.id;
+ elsif op in ('guilai','guiketqua') then
+ select * into strict rec from zalo_jobs where left(id::text,8)=q and link_id is not null and state='sent' and (op='guilai' or kind='results');
+ j:=jsonb_build_object('kind','resend','payload',jsonb_build_object('sourceJob',rec.id));
+ sid:=rec.link_id;
+ else
+ j:=case when op='guitin' then jsonb_build_object('kind','manual','payload',jsonb_build_object('text',v))
+ else jsonb_build_object('kind','reminder','payload',jsonb_build_object('template',case when op='nhachan' then 'deadline' when op='nhacbai' then 'homework' when zalo_key(v)='tuan toi' then 'nextWeek' else 'currentWeek' end)) end;
+ end if;
+ select array_agg(z.id),string_agg(p.full_name,', ') into ids,names from zalo_links z join zalo_active p on p.id=z.student_id
+ where z.state='approved' and not z.paused and not z.opted_out and
+ (case when sid is not null then z.id=sid else q='tat ca' or zalo_key(p.full_name)=q or exists(select from zalo_classes where student_id=p.id and 'lop '||grade=q) end);
+ if ids is null or (q<>'tat ca' and q !~ '^lop ([1-9]|1[012])$' and cardinality(ids)>1) then return 'Chưa xác định được người nhận duy nhất có bật nhận tin.'; end if;
+ note:='/'||op||' · '||cardinality(ids)||' người · '||names||E'\n'||coalesce(v,q);
+ j:=j||jsonb_build_object('ids',ids);
+ elsif op in ('dongbo','xac') and (op='dongbo' or k='xac nhan dong bo') then
+ op:='dongbo';note:='Đồng bộ lịch tháng '||to_char(today,'MM/YYYY')||' lên Google Calendar';
+ j:=jsonb_build_object('period',to_char(today,'YYYY-MM'));
+ elsif op in ('moca','dongca') then
+ if q !~ '^[2-8]$' then return '/moca 2 | Ca 1 (Chủ nhật = 8)'; end if;
+ select id into strict sid from shifts where zalo_key(name)=zalo_key(v);
+ if op='dongca' then select av.id into strict sid from available_schedules av where day_of_week=q::int and shift_id=sid and not exists(select from schedule_registrations where available_schedule_id=av.id); end if;
+ note:=case op when 'moca' then 'Mở' else 'Đóng' end||' ca trống · '||arg;
+ j:=jsonb_build_object('target',sid,'day',q);
+ elsif op in ('themca','doica','xoaca') then
+ if coalesce(v,'') !~ '^[2-8] .+' or (op='doica' and coalesce(w,'') !~ '^[2-8] .+') then return '/doica Họ tên | 2 Ca 1 | 3 Ca 2'; end if;
+ select * into strict person from student_profiles where id in (select id from zalo_active) and zalo_key(full_name)=q;
+ if op<>'themca' then
+ select r.id,av.id into strict sid,original from schedule_registrations r join available_schedules av on av.id=r.available_schedule_id join shifts h on h.id=av.shift_id
+ where r.student_id=person.id and av.day_of_week=left(v,1)::int and zalo_key(h.name)=zalo_key(substr(v,3));
+ end if;
+ if op<>'xoaca' then
+ atime:=case op when 'doica' then w else v end;
+ select av.id into strict dest from available_schedules av join shifts h on h.id=av.shift_id where av.day_of_week=left(atime,1)::int and zalo_key(h.name)=zalo_key(substr(atime,3))
+ and not exists(select from schedule_registrations where available_schedule_id=av.id);
+ end if;
+ j:=jsonb_build_object('studentId',person.id,'scheduleId',dest,'registrationId',sid,'fromScheduleId',original);
+ note:='Lịch cố định hằng tuần · /'||op||' · '||arg;
+ elsif op in ('nghihoc','hoctiep') then
+ return 'Quản lý tài khoản cần đăng nhập trên web. '||base||'/admin/stats';
+ elsif op in ('themhs','suahs','xoahs','qr','daybu','lamlai','nghi','diemdanh','chuadiemdanh') then
+ if op in ('diemdanh','chuadiemdanh','nghi') then return zalo_pending_lessons(a.id); end if;
+ return 'Anh Quân mở trang quản trị để xử lý yêu cầu này nhé.'||E'\n'||base||'/admin/'||case when op in ('qr','daybu') then 'schedule' when op='lamlai' then 'assignments' else 'stats' end;
+ elsif op in ('link','thongkebai','giahan','giaobai','thubai','congbo','andiem','anbai','hienbai','suabai','suadiem','chamdiem','xoabai','xuatpdf','theodoi') then
+ if q='' then return E'/giaobai Tên bài | Họ tên, Họ tên\n/giahan Tên bài | mai 22:00\n/baitap để tìm tên bài'; end if;
+ group_titles:=regexp_split_to_array(q,'\s*;\s*');
+ if cardinality(group_titles)>1 and op not in ('giaobai','giahan','congbo','andiem','anbai','hienbai') then return 'Lệnh này chỉ nhận một bài.'; end if;
+ select * into strict b from assignments where zalo_key(title)=group_titles[1] or left(id::text,8)=group_titles[1];
+ if op='link' then return base||'/assignments/'||b.id||'/start'; end if;
+ if op in ('xoabai','xuatpdf','theodoi','thongkebai') then
+ select 'Đã giao '||(select count(*) from assignment_assignments where assignment_id=b.id)||' · Bài nộp '||count(*)||' · TB '||coalesce(round(avg(score),2)::text,'—') into body from submissions where assignment_id=b.id;
+ return b.title||E'\n'||body||E'\n'||base||'/admin/assignments/'||b.id||'?tab='||case op when 'xuatpdf' then 'questions' when 'xoabai' then 'overview' else 'students' end;
+ end if;
+ note:='/'||op||' · '||b.title;
+ j:=jsonb_build_object('target',b.id,'before',to_jsonb(b));
+ if op='giahan' then
+ if w is not null then return 'Gia hạn áp dụng cho toàn bài. Nhắn /giahan Tên bài | mai 22:00'; end if;
+ atime:=replace(replace(zalo_key(v),'ngay mai','mai'),'h',':');
+ if atime ~ '^[0-9]{1,2}:([0-9]{2})? mai$' then atime:='mai '||split_part(atime,' ',1); end if;
+ if right(atime,1)=':' then atime:=atime||'00'; end if;
+ if coalesce(atime,'') !~ '^(mai|[0-9]{2}/[0-9]{2}/[0-9]{4}) ([01]?[0-9]|2[0-3]):[0-5][0-9]$' then return '/giahan Tên bài | mai 22:00 hoặc 25/12/2027 22:00'; end if;
+ due:=(case when atime like 'mai %' then today+1 else to_date(split_part(atime,' ',1),'DD/MM/YYYY') end+split_part(atime,' ',2)::time) at time zone 'Asia/Ho_Chi_Minh';
+ if due<=greatest(b.due_at,now()) then return 'Hạn mới phải sau hạn cũ và sau hiện tại.'; end if;
+ note:=note||' → '||to_char(due,'DD/MM/YYYY HH24:MI')||' · Áp dụng cho toàn bài';
+ j:=j||jsonb_build_object('due',due);
+ elsif op='suabai' then
+ if coalesce(v,'')='' then return '/suabai Tên cũ | Tên mới'; end if;
+ if zalo_key(v)='phut' and w ~ '^[1-9][0-9]{0,2}$' then
+   note:=note||' → '||w||' phút';j:=j||jsonb_build_object('duration',w);
+ elsif zalo_key(v)='diem' and w ~ '^[1-9][0-9]?$' then
+   note:=note||' → '||w||' điểm';j:=j||jsonb_build_object('total',w);
+ elsif w is null then note:=note||' → '||v;j:=j||jsonb_build_object('title',v);
+ else return '/suabai Tên bài | phút | 45 hoặc /suabai Tên bài | điểm | 10'; end if;
+ elsif op in ('suadiem','chamdiem') then
+ select * into strict sub from submissions where assignment_id=b.id and zalo_key(student_name)=zalo_key(v);
+ if coalesce(w,'') !~ '^[0-9]{1,3}([.,][0-9]{1,2})?$' or replace(w,',','.')::numeric>10 then return 'Điểm không hợp lệ.'; end if;
+ note:=note||' · '||sub.student_name||' → '||w||' điểm (tổng bài)';
+ j:=jsonb_build_object('target',sub.id,'before',to_jsonb(sub),'score',replace(w,',','.'));
+ elsif op in ('giaobai','thubai') then
+ if coalesce(v,'')='' then return '/giaobai Tên bài | Họ tên, Họ tên'; end if;
+ if zalo_key(v) ~ '^lop ([1-9]|1[012])$' and op='giaobai' then
+ select array_agg(p.id),string_agg(p.full_name,E'\n• ' order by p.full_name) into ids,names from zalo_active p join zalo_classes c on c.student_id=p.id
+ where c.grade=split_part(zalo_key(v),' ',2)::int and (cardinality(group_titles)>1 or not exists(select from assignment_assignments where assignment_id=b.id and student_id=p.id));
+ if ids is null then return 'Không còn học sinh cần giao. Nhắn /xeplop Họ tên | 11 để xếp lớp.'; end if;
+ note:=note||' · '||v||E'\n• '||names;
+ else
+ foreach atime in array string_to_array(v,',') loop
+ select * into strict person from student_profiles where id in (select id from zalo_active) and zalo_key(full_name)=zalo_key(atime);
+ if op='giaobai' then
+   if (cardinality(group_titles)=1 and exists(select from assignment_assignments where assignment_id=b.id and student_id=person.id)) or person.id=any(ids) then continue; end if;
+   sid:=person.id;
+ else select id into strict sid from assignment_assignments where student_id=person.id and assignment_id=b.id; end if;
+ ids:=array_append(ids,sid);note:=note||E'\n• '||person.full_name;
+ end loop;
+ end if;
+ if ids is null then return 'Các em đã được giao bài này rồi.'; end if;
+ j:=j||jsonb_build_object('ids',ids);
+ end if;
+ if cardinality(group_titles)>1 then
+   note:='/'||op||case when op='giahan' then ' → '||to_char(due,'DD/MM/YYYY HH24:MI') else '' end;
+   foreach atime in array group_titles loop
+     select * into strict b from assignments where zalo_key(title)=atime or left(id::text,8)=atime;
+     if exists(select from jsonb_array_elements(batch) x where x->'before'->>'id'=b.id::text) then return 'Tên bài bị lặp.'; end if;
+     if op='giahan' and b.due_at>=due then return 'Hạn mới phải muộn hơn hạn hiện tại của '||b.title; end if;
+     if op='giaobai' then
+       select array_agg(p.id),string_agg(p.full_name,', ') into member_ids,names from zalo_active p
+       where p.id=any(ids) and not exists(select from assignment_assignments where assignment_id=b.id and student_id=p.id);
+       if member_ids is null then continue; end if;
+     end if;
+     affected:=affected+coalesce(cardinality(member_ids),1);
+     note:=note||E'\n• '||b.title||case when op='giaobai' then ' → '||names else '' end;
+     batch:=batch||jsonb_build_array(jsonb_build_object('before',to_jsonb(b),'students',member_ids));
+   end loop;
+   if affected=0 then return 'Đã giao đủ bài rồi.'; end if;
+   j:=jsonb_build_object('batch',batch,'count',affected,'due',due);
+ end if;
+ else return 'Anh Quân nhắn /menu hoặc /lenh để xem cách dùng nhé.'; end if;
+ pass:='xac nhan'||case when op in ('restore','hoantac','suadiem','chamdiem','xoaca','huylienket','duyet','nghihoc','hoctiep','thubai','congbo','dadong','dongmotphan','suagia') or cardinality(ids)>1 or j?'batch' then ' '||left(keyid::text,6) else '' end;
+ insert into zalo_actions(id,admin_id,event_id,action,summary,args) values(keyid,a.id,eid,op,note,j||jsonb_build_object('pass',pass));
+ return note||E'\n\nTrong 5 phút, nhắn XÁC NHẬN'||substr(pass,9)||' hoặc HỦY.';
+exception when no_data_found then return 'Không tìm thấy dữ liệu phù hợp. Kiểm tra họ tên, tên bài hoặc ca trống nhé.';
+ when too_many_rows then return 'Có nhiều kết quả trùng nhau. Anh Quân dùng mã hoặc kiểm tra trên web nhé.';
+ when data_exception then return 'Giá trị chưa hợp lệ. Nhắn /lenh để xem ví dụ.';
+end $$;
+revoke all on function public.zalo_execute(zalo_admins,zalo_actions),public.zalo_command(zalo_admins,text,text),public.zalo_web_attendance() from public,anon,authenticated;
 create or replace function public.zalo_mark_lessons(a public.zalo_admins, msg text) returns text
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare item zalo_attendance; token text; cmd text; sid uuid; subject_code text;
@@ -1404,7 +1822,9 @@ begin
       and subject in (subject_code,case subject_code when 'Toan' then 'Toán' else 'Lý' end)) <=
       (select count(*) from zalo_attendance where admin_id=a.id and profile_id=item.profile_id
        and lesson_date=item.lesson_date and recorded_subject=subject_code) then
+     perform set_config('dbaq.bot_mark','yes',true);
      insert into teaching_sessions(student_id,teaching_date,subject) values(sid,item.lesson_date,subject_code);
+     perform set_config('dbaq.bot_mark','no',true);
    else
      out_text:=out_text||'Đã có trong sổ · ';
    end if;
@@ -1451,6 +1871,16 @@ begin
     E'\n\n👉 Xem bài làm\n'||origin||'/admin/assignments/'||rec.aid||'?tab=students&sid='||rec.id,now()+interval '1 day');
  end loop;
  if event_only then return; end if;
+ update zalo_actions set status='expired' where status='preview' and created_at<now()-interval '5 minutes';
+ update zalo_actions set status='expired' where status='queued' and created_at<now()-interval '10 minutes';
+ update zalo_actions set status='failed',result='Quá thời gian. Kiểm tra Google Calendar trước khi thử lại.' where status='running' and created_at<now()-interval '15 minutes';
+ if extract(day from today)=1 and hr>=7 and a.preferences->'commands' is distinct from 'false'::jsonb
+ and not exists(select from zalo_actions where admin_id=a.id and action='dongbo' and args->>'period'=to_char(today,'YYYY-MM') and status in ('done','queued','running'))
+ and not exists(select from zalo_jobs where dedup='admin:'||a.id||':sync:'||to_char(today,'YYYY-MM')||':0') then
+   perform zalo_admin_send(a,'sync',to_char(today,'YYYY-MM'),
+    E'📅 THÁNG MỚI · '||to_char(today,'MM/YYYY')||E'\nAnh Quân muốn đồng bộ lịch tháng này lên Google Calendar không? Nhắn ĐỒNG BỘ '||to_char(today,'MM/YYYY')||' để xác nhận hôm nay, hoặc bỏ qua nếu chưa cần nhé.',
+    (today+1)::timestamp at time zone 'Asia/Ho_Chi_Minh');
+ end if;
  scheduled:=hr=21 and not exists(select from zalo_jobs where dedup='admin:'||a.id||':daily:'||key_date||':0');
  body:='';
  for rec in select t.id,t.title,t.due_at from assignments t
@@ -1541,15 +1971,22 @@ begin
  insert into zalo_dialogs(chat_id) values(cid) on conflict do nothing;
  select * into d from zalo_dialogs where chat_id=cid for update;
  if d.window_at<now()-interval '5 minutes' then d.hits:=0; d.window_at:=now(); end if;
- if d.hits>=20 then
+ if d.hits>=20 and not (d.hits<80 and exists(select from zalo_admins where chat_id=cid and state='approved')) then
   return;
  end if;
  update zalo_dialogs set hits=d.hits+1,window_at=d.window_at where chat_id=cid;
  select * into adm from zalo_admins where chat_id=cid for update;
  if adm.state='approved' then
-   if adm.preferences->'attendance'='false'::jsonb then answer:='Tính năng điểm danh đang tắt trong cài đặt Zalo Bot.';
-   elsif cmd in ('/start','/help') then answer:='Chào anh Quân! Nhắn /diemdanh để xem các ca còn thiếu trong 7 ngày qua nhé.';
-   else answer:=zalo_mark_lessons(adm,cmd); end if;
+   if zalo_key(msg) not in ('xac nhan','huy') and zalo_key(msg) !~ '^xac nhan [a-f0-9]{6}$' then
+     update zalo_actions set status='cancelled' where admin_id=adm.id and status='preview';
+   end if;
+   if adm.preferences->'commands'='false'::jsonb then
+     update zalo_actions set status='cancelled' where admin_id=adm.id and status='preview';
+     answer:='Quản trị qua tin nhắn đang tắt.';
+   elsif cmd in ('/diemdanh','/chuadiemdanh','08','nghỉ','nghi','toan','toán','lý','ly','t','l','n') or cmd ~ '^[0-9]+(t|l|n|toán|lý|nghỉ)' then
+     if adm.preferences->'attendance'='false'::jsonb then answer:='Tính năng điểm danh đang tắt trong cài đặt Zalo Bot.';
+     else answer:=zalo_mark_lessons(adm,cmd); end if;
+   else answer:=zalo_command(adm,eid,msg); end if;
    perform zalo_admin_send(adm,'reply',eid,answer,now()+interval '10 minutes');
    return;
  elsif cmd='admin' then
@@ -1603,6 +2040,7 @@ revoke all on function public.zalo_admin_send(public.zalo_admins,text,text,text,
  public.zalo_mark_lessons(public.zalo_admins,text),public.zalo_admin_scan(text,boolean),
  public.zalo_receive(text,text,text,text) from public,anon,authenticated;
 grant execute on function public.zalo_admin_scan(text,boolean),public.zalo_receive(text,text,text,text) to service_role;
+-- END ZALO_COMMANDS
 -- END ZALO_REPORTS_AND_LINKING
 
 commit;

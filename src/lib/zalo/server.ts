@@ -154,7 +154,7 @@ export async function resendContent(id: string, cfg: Settings) {
       }
       break;
     case "extension":
-      if (work) text = extensionMessage(work, now);
+      if (work && !work.done) text = extensionMessage(work, now);
       break;
     case "decision":
       text = "Tài khoản Zalo của em đã liên kết với ĐBAQ LMS. Em nhắn /help để mình hướng dẫn nhé!";
@@ -215,7 +215,7 @@ async function render(job: Job, cfg: Settings) {
   if (kind === "extension") {
     const work = s.work.find((item) => item.id === p.id && item.due && p.due &&
       Date.parse(item.due) === Date.parse(p.due));
-    return work ? { chat, text: extensionMessage(work, Date.now()) } : undefined;
+    return work && !work.done ? { chat, text: extensionMessage(work, Date.now()) } : undefined;
   }
   const wanted = kind === "new" || kind === "results" ? kind + ":" + p.id : job.dedup.slice(link.id.length + 1);
   const text = current.jobs.find((x) => x.key === wanted)?.text;

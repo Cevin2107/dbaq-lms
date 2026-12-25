@@ -1,4 +1,7 @@
 export const adminAlerts = {
+  commands: "Cho phép quản trị bằng tin nhắn riêng",
+  sync: "Đầu tháng · Hỏi đồng bộ Google Calendar",
+  webAttendance: "Báo khi điểm danh trên web",
   daily: "21:00 · Bài còn hạn và tình hình nộp",
   submission: "Bài vừa nộp và điểm số",
   expired: "Bài hết hạn và liên kết gia hạn",

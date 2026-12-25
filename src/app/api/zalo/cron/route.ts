@@ -1,3 +1,4 @@
+import { runApprovedCalendarAction } from "@/lib/calendarActions";
 import { db, drain, live, secret, tick } from "@/lib/zalo/server";
 export const maxDuration = 60;
 export async function POST(req: Request) {
@@ -7,6 +8,7 @@ export async function POST(req: Request) {
   if (!live()) return Response.json({ disabled: true });
   try {
     await tick(new URL(req.url).searchParams.has("event"));
+    await runApprovedCalendarAction();
     await drain(15);
     return Response.json({ ok: true });
   } catch {

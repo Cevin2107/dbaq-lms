@@ -145,6 +145,7 @@ assert.match(overdue.text, /hình phạt theo quy định của anh Quân[\s\S]*
 assert.ok(!kinds(now + 6 * 3600000, {}, { ...data, work: [overdueWork] }).includes("overdue"));
 assert.ok(!kinds(now, {}, { ...data, work: [{ ...overdueWork, done: true }] }).includes("overdue"));
 assert.match(logic.extensionMessage(work, now), /Hạn mới:[\s\S]*24 giờ/);
+assert.equal(logic.extensionMessage({...work,done:true},now), undefined);
 assert.equal(logic.extensionMessage(overdueWork, now), undefined);
 const reminderSettings = { ...defaults, hours: "24,6,1" };
 const nearDue = { ...data, work: [{ ...work, due: new Date(now + 3600000).toISOString() }] };
@@ -276,6 +277,7 @@ assert.equal(server.live(), false);
   });
   const hook = load("src/app/api/zalo/webhook/route.ts", {
     "@/lib/zalo/server": srv,
+    "@/lib/calendarActions": {runApprovedCalendarAction:async()=>{}},
     "next/server": { after: () => {} },
   });
   const request = (chat_type) =>
@@ -330,6 +332,13 @@ assert.equal(server.live(), false);
   job.payload = { id: "a", score: 0 };
   work.score = 0;
   work.done = true;
+  job.kind="extension";
+  job.payload={id:work.id,due:work.due};
+  await srv.drain(1);
+  assert.equal(last.state,"skipped");
+  assert.equal(requests,5);
+  job.kind="results";
+  job.payload={id:"a",score:0};
   let delivered, styles;
   global.fetch = async (_, options) => {
     delivered = JSON.parse(options.body).text;

@@ -1,6 +1,8 @@
+import { runApprovedCalendarAction } from "@/lib/calendarActions";
 import { after } from "next/server";
 import { db, drain, live, run, secret } from "@/lib/zalo/server";
 
+export const maxDuration = 60;
 export async function POST(req: Request) {
   if (!live() || !secret(req.headers.get("x-bot-api-secret-token"), process.env.ZALO_WEBHOOK_SECRET))
     return new Response(null, { status: 403 });
@@ -23,10 +25,13 @@ export async function POST(req: Request) {
         eid: m.message_id,
         cid: m.chat.id,
         sender: String(m.from.display_name || "Zalo"),
-        msg: m.text.slice(0, 160),
+        msg: m.text.length > 160 ? "/help" : m.text,
       }),
     );
-    after(() => drain(2));
+    after(async () => {
+      await drain(2);
+      if (await runApprovedCalendarAction()) await drain(2);
+    });
     return Response.json({ ok: true });
   } catch {
     return new Response(null, { status: 503 });
