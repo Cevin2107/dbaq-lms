@@ -25,7 +25,7 @@ export async function POST(req: Request) {
         eid: m.message_id,
         cid: m.chat.id,
         sender: String(m.from.display_name || "Zalo"),
-        msg: m.text.length > 160 ? "/help" : m.text,
+        msg: m.text.slice(0, 4000),
       }),
     );
     after(async () => {

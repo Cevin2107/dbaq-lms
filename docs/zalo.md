@@ -88,3 +88,9 @@ Nhắn /menu rồi chọn từ 1 đến 15. Số 7 và 07 cùng mở lịch dạ
 Nhắn XÁC NHẬN kèm mã nếu bot yêu cầu hoặc HỦY. Khi có lệnh mới, bản xem trước cũ bị hủy. Điểm danh theo mã vẫn ghi trực tiếp như trước. Tin nhắn đầu vào tối đa 160 ký tự. Gõ /lenh để tra cú pháp. Các lệnh yêu cầu đăng nhập web chỉ trả đường dẫn, không tự cấp quyền. Không tạo bài, tạo quiz hay nhân bản qua bot.
 
 Kiểm thử độc lập với node scripts/zalo-commands.cjs cùng môi trường PGlite đã mô tả ở trên.
+
+### Hội thoại trong tab Lịch sử
+
+Hội thoại chỉ dành cho admin đăng nhập trên web. Bot ghi nhận tin văn bản riêng khi bật gửi tin, tối đa 4.000 ký tự mỗi tin. Tin trên 160 ký tự được lưu để xem lại nhưng bot chỉ trả hướng dẫn. Tin đến được dọn theo chu kỳ 30 ngày của zalo_inbox. Không có dữ liệu tin đến trước ngày nâng cấp. Hội thoại hiển thị tin gửi thành công trong cùng khoảng thời gian. Nhật ký gửi vẫn có các trạng thái khác và nút gửi lại.
+
+Với hệ thống đã có ZALO_COMMANDS, chạy phần BEGIN ZALO_CHAT đến END ZALO_CHAT trong supabase/schema.sql trong một giao dịch. Nếu chưa có ZALO_COMMANDS nhưng đã có zalo_admins, dùng toàn bộ phần ZALO_REPORTS_AND_LINKING như hướng dẫn trên.

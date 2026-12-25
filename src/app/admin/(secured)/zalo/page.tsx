@@ -1,5 +1,7 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
+import { ZaloChat } from "@/features/admin/components/ZaloChat";
 import { ZaloEditor, ZaloMessage } from "@/features/admin/components/ZaloMessage";
 import type { Run } from "@/lib/zalo/styles";
 import { TimeField24 } from "@/components/ui/DateTimeField24";
@@ -96,7 +98,9 @@ const name = (l?: LinkRow) => l?.student_profiles?.full_name || "Khách";
 const url = "/api/admin/zalo";
 
 export default function ZaloAdmin() {
+  const queryClient=useQueryClient();
   const [data, setData] = useState<Data>();
+  const [delivery,setDelivery]=useState(false);
   const [tab, setTab] = useState(0);
   const [busy, setBusy] = useState(false);
   const actionInProgress = useRef(false);
@@ -175,6 +179,7 @@ export default function ZaloAdmin() {
         }
       }
       await refresh();
+      if(tab===4) void queryClient.invalidateQueries({queryKey:["zalo-chat"]});
       if (action === "reload") addToast({ variant: "success", title: "Đã làm mới dữ liệu Zalo Bot" });
     } catch (e) {
       if (action === "resend" && !saved) setResendError(e instanceof Error ? e.message : "Không gửi lại được tin.");
@@ -195,6 +200,7 @@ export default function ZaloAdmin() {
   function switchTab(i: number) {
     if (i !== 2) setDraft(undefined);
     setTab(i);
+    setDelivery(false);
     setSearch("");
     setFilter("");
     setRecipient("");
@@ -347,7 +353,7 @@ export default function ZaloAdmin() {
               ].map(({ label, count, icon: Icon, target, filter: nextFilter }) => (
                 <button key={label} type="button"
                   className="group bg-white p-4 text-left hover:bg-blue-50 dark:bg-[#111827] dark:hover:bg-blue-950 sm:p-5"
-                  onClick={() => { change(target); setFilter(nextFilter); }}>
+                  onClick={() => { change(target); setDelivery(target===4); setFilter(nextFilter); }}>
                   <div className="flex items-center justify-between text-blue-700 dark:text-blue-300">
                     <Icon size={18} aria-hidden="true" />
                     <ArrowUpRight size={16} aria-hidden="true" className="opacity-50 group-hover:opacity-100" />
@@ -389,7 +395,7 @@ export default function ZaloAdmin() {
               {c.last_error && <p role="alert">{c.last_error}</p>}
               {Date.parse(c.blocked_until) > Date.now() && <p>Hết hạn mức · Dừng đến {date(c.blocked_until)}</p>}
               <p>{counts[2]} tin chưa rõ kết quả</p>
-              <Button className="w-full" variant="outline" onClick={() => { change(4); setFilter("queued"); }}>Xem hàng đợi</Button>
+              <Button className="w-full" variant="outline" onClick={() => { change(4); setDelivery(true); setFilter("queued"); }}>Xem hàng đợi</Button>
             </section>
           </div>
         </>
@@ -763,7 +769,16 @@ export default function ZaloAdmin() {
             </div>
         </section>
       )}
-      {tab === 4 && (
+      {tab === 4 && <>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex rounded-full bg-slate-200/70 p-1 dark:bg-white/10">
+            {["Hội thoại","Nhật ký gửi"].map((label,index)=><button key={label} aria-pressed={delivery===Boolean(index)} onClick={()=>setDelivery(Boolean(index))} className={"rounded-full px-4 py-2 font-semibold "+(delivery===Boolean(index)?"bg-white text-[#0066cc] shadow-sm dark:bg-[#303033] dark:text-blue-300":"")}>{label}</button>)}
+          </div>
+          {!delivery&&<p className="text-xs text-slate-600 dark:text-slate-300">Tin văn bản trong 30 ngày qua · Giờ Việt Nam</p>}
+        </div>
+        {!delivery&&<ZaloChat recipient={recipient}/>}
+      </>}
+      {tab === 4 && delivery && (
         <section className={card}>
           <header className="space-y-1 border-b border-slate-200/80 pb-4 dark:border-white/10">
             <h2 className="text-xl font-semibold tracking-tight">Lịch sử gửi tin</h2>

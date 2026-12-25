@@ -10,7 +10,7 @@ const classes: Record<Format, string> = {
   c_15a85f: "text-green-700 dark:text-green-300",
 };
 
-export function ZaloMessage({text, styles = automaticStyles(text)}: {text: string; styles?: Run[]}) {
+export function ZaloMessage({text, styles = automaticStyles(text), inline}: {text: string; styles?: Run[]; inline?: boolean}) {
   const parts: ReactNode[] = [];
   let last = 0;
   for (const r of styles) {
@@ -20,6 +20,7 @@ export function ZaloMessage({text, styles = automaticStyles(text)}: {text: strin
       {text.slice(r.start, last)}
     </span>);
   }
+  if (inline) return <>{parts}{text.slice(last)}</>;
   return <div className="mt-2 whitespace-pre-wrap rounded-2xl rounded-tl-md border border-blue-100 bg-blue-50/70 p-4 text-[15px] leading-relaxed text-slate-900 [overflow-wrap:anywhere] dark:border-white/10 dark:bg-slate-800 dark:text-white">
     {parts}{text.slice(last)}
   </div>;

@@ -2155,13 +2155,51 @@ begin
      E'\n\n👉 Xem và xuất thống kê dạy\n'||origin||'/admin/schedule',now()+interval '1 day');
  end if;
 end $$;
+-- BEGIN ZALO_CHAT
+alter table public.zalo_inbox add column if not exists chat_id text,
+ add column if not exists sender_name text, add column if not exists message_text text;
+create index if not exists zalo_chat_incoming on public.zalo_inbox(chat_id,created_at desc);
+create index if not exists zalo_chat_sent on public.zalo_jobs(updated_at desc) where state='sent';
+
+-- Only delivered jobs belong in conversations. Unsent attempts stay in the delivery log.
+create or replace view public.zalo_messages with(security_invoker=true) as
+ select chat_id,'in:'||event_id as id,created_at as at_time,true as incoming,
+ message_text as body,'[]'::jsonb as styles from public.zalo_inbox
+ where chat_id is not null and message_text is not null and created_at>=now()-interval '30 days'
+ union all
+ select coalesce(j.chat_id,l.chat_id),'out:'||j.id,j.updated_at,false,
+ case when j.payload?'verifyAdmin' then '[Đã ẩn mã xác minh]'
+ when j.payload?'adminId' then regexp_replace(coalesce(j.payload->>'sentText',j.payload->>'text','[Tin cũ chưa lưu nội dung]'),'XÁC NHẬN [a-f0-9]{6}','XÁC NHẬN ******','gi')
+ else coalesce(j.payload->>'sentText',j.payload->>'text','[Tin cũ chưa lưu nội dung]') end,
+ coalesce(j.payload->'sentStyles','[]'::jsonb)
+ from public.zalo_jobs j left join public.zalo_links l on l.id=j.link_id
+ where j.state='sent' and j.updated_at>=now()-interval '30 days' and coalesce(j.chat_id,l.chat_id) is not null;
+
+create or replace view public.zalo_threads with(security_invoker=true) as
+ select m.chat_id,m.at_time,m.incoming,left(m.body,120) as preview,
+ coalesce(nullif(i.sender_name,''),a.display_name,l.display_name,'Khách Zalo') as display_name,
+ p.full_name as student_name,l.id as link_id,a.id is not null as is_admin
+ from (select distinct on(chat_id) * from public.zalo_messages order by chat_id,at_time desc,id desc) m
+ left join lateral (select sender_name from public.zalo_inbox where chat_id=m.chat_id order by created_at desc limit 1) i on true
+ left join lateral (select id,display_name,student_id from public.zalo_links where chat_id=m.chat_id order by created_at desc limit 1) l on true
+ left join public.student_profiles p on p.id=l.student_id
+ left join public.zalo_admins a on a.chat_id=m.chat_id and a.state='approved';
+revoke all on public.zalo_messages,public.zalo_threads from public,anon,authenticated;
+grant select(id,full_name) on public.student_profiles to service_role;
+grant select on public.zalo_messages,public.zalo_threads to service_role;
+
 create or replace function public.zalo_receive(eid text, cid text, sender text, msg text) returns void
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare adm zalo_admins; d zalo_dialogs; l zalo_links; answer text; cmd text:=lower(trim(regexp_replace(msg,'[[:space:]]+',' ','g'))); ids uuid[]; n text;
 begin
  if not exists(select from zalo_config where enabled) then return; end if;
- insert into zalo_inbox values(eid,now()) on conflict do nothing;
+ insert into zalo_inbox(event_id,created_at,chat_id,sender_name,message_text)
+ values(eid,now(),cid,left(sender,100),case
+ when msg ~* '^\s*(xác nhận|xac nhan)\s+[a-f0-9]{6}\s*$' then 'XÁC NHẬN [ẩn mã]'
+ when msg ~* '^\s*[a-f0-9]{8}\s*$' then '[Đã ẩn mã xác minh]'
+ else left(msg,4000) end) on conflict do nothing;
  if not found then return; end if;
+ if length(msg)>160 then msg:='/help'; cmd:='/help'; end if;
  insert into zalo_dialogs(chat_id) values(cid) on conflict do nothing;
  select * into d from zalo_dialogs where chat_id=cid for update;
  if d.window_at<now()-interval '5 minutes' then d.hits:=0; d.window_at:=now(); end if;
@@ -2230,6 +2268,7 @@ begin
  insert into zalo_jobs(dedup,chat_id,kind,payload,expires) values('reply:'||eid,cid,'public',jsonb_build_object('text',answer),now()+interval '10 minutes');
 end $$;
 
+-- END ZALO_CHAT
 revoke all on function public.zalo_admin_send(public.zalo_admins,text,text,text,timestamptz),
  public.zalo_mark_lessons(public.zalo_admins,text),public.zalo_admin_scan(text,boolean),
  public.zalo_receive(text,text,text,text) from public,anon,authenticated;

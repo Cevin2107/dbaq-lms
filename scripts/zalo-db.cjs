@@ -90,7 +90,26 @@ insert into vault.decrypted_secrets values('dbaq_origin','https://example.test')
   await db.exec(fs.readFileSync("scripts/zalo-cron.sql", "utf8"));
   await db.exec("update zalo_config set enabled=true;update assignments set title='Test';select zalo_wake(false)");
   assert.equal((await one("select count(*) n from net.posts")).n, 2);
-  console.log("PASS SQL + mock cron");
+  await receive("long","a".repeat(200),"other-chat");
+  await receive("long","duplicate","other-chat");
+  await receive("code","XÁC NHẬN 123abc","other-chat");
+  await db.exec(`insert into zalo_jobs(chat_id,dedup,kind,state,payload) values
+    ('other-chat','delivered','public','sent','{"sentText":"Đã nhận"}'),
+    ('other-chat','failed','public','failed','{"text":"not delivered"}'),
+    ('other-chat','masked','public','sent','{"verifyAdmin":"xxx","text":"secret"}');
+    insert into zalo_jobs(link_id,dedup,kind,state,payload) select id,'linked','manual','sent','{"sentText":"linked text"}' from zalo_links where chat_id='chat' limit 1;
+    set role service_role;`);
+  const chat=await one("select count(*) n, string_agg(body,' ') t from zalo_messages where chat_id='other-chat'");
+  assert.equal(chat.n,4);
+  assert.ok(chat.t.includes("a".repeat(200))&&chat.t.includes("Đã nhận"));
+  assert.doesNotMatch(chat.t,/secret|duplicate|123abc|not delivered/);
+  assert.equal((await one("select count(*) n from zalo_threads where chat_id='other-chat'")).n,1);
+  assert.equal((await one("select count(*) n from zalo_messages where chat_id='chat' and body='linked text'")).n,1);
+  await db.exec("reset role;set role anon");
+  await assert.rejects(db.exec("select * from zalo_messages"));
+  await db.exec("reset role;set role authenticated");
+  await assert.rejects(db.exec("select * from zalo_threads"));
+  console.log("PASS SQL + mock cron + private Zalo chat");
 })()
   .catch((e) => {
     console.error(e.message, e.position, e.where);
