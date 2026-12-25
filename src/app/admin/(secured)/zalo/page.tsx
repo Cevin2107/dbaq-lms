@@ -776,7 +776,7 @@ export default function ZaloAdmin() {
           </div>
           {!delivery&&<p className="text-xs text-slate-600 dark:text-slate-300">Tin văn bản trong 30 ngày qua · Giờ Việt Nam</p>}
         </div>
-        {!delivery&&<ZaloChat recipient={recipient}/>}
+        {!delivery&&<ZaloChat recipient={recipient} canSend={canSend} eligible={eligible.map(link=>link.id)} pending={links.filter(l=>l.state==="pending").map(l=>l.id)}/>}
       </>}
       {tab === 4 && delivery && (
         <section className={card}>

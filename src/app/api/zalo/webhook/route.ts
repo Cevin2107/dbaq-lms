@@ -1,6 +1,6 @@
 import { runApprovedCalendarAction } from "@/lib/calendarActions";
 import { after } from "next/server";
-import { db, drain, live, run, secret } from "@/lib/zalo/server";
+import { db, drain, live, notifyChat, run, secret } from "@/lib/zalo/server";
 
 export const maxDuration = 60;
 export async function POST(req: Request) {
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
       }),
     );
     after(async () => {
-      await drain(2);
+      await Promise.all([notifyChat(),drain(2)]);
       if (await runApprovedCalendarAction()) await drain(2);
     });
     return Response.json({ ok: true });

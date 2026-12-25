@@ -1,9 +1,27 @@
 import { automaticStyles, type Run } from "./styles";
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { createSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { changes, defaults, extensionMessage, labels, limitText, plan, studentSettings, weeklyProgress, weekSchedule, type Payload, type Settings, type Snapshot } from "./logic";
 
 export const db = createSupabaseAdmin;
+// This topic carries invalidations only. Message data always requires admin auth.
+export function chatTopic() {
+  const key = process.env.ZALO_WEBHOOK_SECRET;
+  return key ? "zalo-" + createHmac("sha256",key).update("dbaq:chat:v1").digest("hex") : null;
+}
+let publisher: ReturnType<ReturnType<typeof db>["channel"]> | undefined;
+export async function notifyChat() {
+  const topic = chatTopic();
+  if (!topic) return;
+  try {
+    publisher ??= db().channel(topic);
+    const result = await publisher.httpSend("changed", {}, {timeout:2000});
+    if (!result.success) console.warn("Zalo chat refresh deferred",result.status);
+  } catch {
+    console.warn("Zalo realtime unavailable, using periodic refresh");
+  }
+}
+
 export function secret(actual: string | null, expected?: string) {
   if (!expected || expected.length < 8 || !actual) return false;
   const a = Buffer.from(actual),
@@ -181,10 +199,16 @@ async function render(job: Job, cfg: Settings) {
     if (admin?.state !== "approved" || (p.category && admin.preferences?.[p.category] === false)) return;
     return { chat: job.chat_id, text: p.text };
   }
+  if (kind === "public" && job.dedup?.startsWith("chat:")) {
+    const links = await run(db().from("zalo_links").select("state,paused,opted_out").eq("chat_id",job.chat_id)
+      .order("created_at",{ascending:false}).limit(1));
+    if (links?.length && (links[0].state !== "pending" || links[0].paused || links[0].opted_out)) return;
+  }
   if (kind === "public") return { chat: job.chat_id, text: p.text };
   const link = await run(db().from("zalo_links").select("*").eq("id", job.link_id).maybeSingle());
   if (!link) return;
   const chat = link.chat_id;
+  if (job.chat_id && chat !== job.chat_id) return;
   if (kind === "decision" && link.state === p.state) {
     if (link.state === "approved" && !(await snapshot(link.student_id))) return;
     return {
@@ -290,6 +314,7 @@ export async function drain(limit = 8) {
         .eq("id", job.id)
         .eq("state", "sending"),
     );
+    if (state === "sent" || job.dedup?.startsWith("chat:")) await notifyChat();
   }
 }
 export async function tick(event = false) {

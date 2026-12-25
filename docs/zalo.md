@@ -94,3 +94,7 @@ Kiểm thử độc lập với node scripts/zalo-commands.cjs cùng môi trư�
 Hội thoại chỉ dành cho admin đăng nhập trên web. Bot ghi nhận tin văn bản riêng khi bật gửi tin, tối đa 4.000 ký tự mỗi tin. Tin trên 160 ký tự được lưu để xem lại nhưng bot chỉ trả hướng dẫn. Tin đến được dọn theo chu kỳ 30 ngày của zalo_inbox. Không có dữ liệu tin đến trước ngày nâng cấp. Hội thoại hiển thị tin gửi thành công trong cùng khoảng thời gian. Nhật ký gửi vẫn có các trạng thái khác và nút gửi lại.
 
 Với hệ thống đã có ZALO_COMMANDS, chạy phần BEGIN ZALO_CHAT đến END ZALO_CHAT trong supabase/schema.sql trong một giao dịch. Nếu chưa có ZALO_COMMANDS nhưng đã có zalo_admins, dùng toàn bộ phần ZALO_REPORTS_AND_LINKING như hướng dẫn trên.
+
+Trong Lịch sử → Hội thoại, nhấn Enter trên máy tính để gửi và Shift + Enter để xuống dòng. Trên điện thoại, dùng nút gửi. Mỗi hội thoại giữ bản nháp riêng trong khi mở tab. Giới hạn 2.000 ký tự. Tin gửi qua hàng đợi chung, hiển thị trạng thái của tin chưa gửi thành công trong 24 giờ. Chỉ trả lời khách có tin đến trong 30 ngày và không gửi cho liên kết đã ngừng nhận tin.
+
+Supabase Realtime Broadcast chỉ mang tín hiệu làm mới rỗng. Trình duyệt lấy nội dung qua API admin có xác thực. Vẫn đối soát mỗi 15 giây để bù sự kiện bị lỡ. Không công khai bảng tin nhắn hoặc thêm chúng vào publication. Tính năng yêu cầu phần ZALO_CHAT hiện có, không cần SQL mới.

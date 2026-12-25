@@ -1,15 +1,19 @@
 "use client";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Send,
+  LoaderCircle,
   Bot,
   Search,
   MessagesSquare,
   RefreshCw,
   CheckCheck,
 } from "lucide-react";
+import { createSupabaseBrowserClient } from "@/lib/supabaseClient";
+import { useToast } from "@/components/ui/Toast";
 import { ZaloMessage } from "./ZaloMessage";
 import type { Run } from "@/lib/zalo/styles";
 
@@ -28,6 +32,7 @@ type Message = {
   at_time: string;
   incoming: boolean;
   body: string;
+  state?: string;
   styles: Run[];
 };
 const time = new Intl.DateTimeFormat("vi-VN", {
@@ -67,7 +72,12 @@ function useChat<T>(chat?: string) {
       });
       const page = await response.json();
       if (!response.ok) throw Error(page.error || "Không tải được tin nhắn.");
-      return page as { items: T[]; more: boolean };
+      return page as {
+        items: T[];
+        more: boolean;
+        topic?: string;
+        pending?: Message[];
+      };
     },
     getNextPageParam: (page, _, offset) =>
       page.more ? offset + page.items.length : undefined,
@@ -90,15 +100,120 @@ function Avatar({ person }: { person: Thread }) {
   );
 }
 
-function Conversation({ person, back }: { person: Thread; back: () => void }) {
+const delivery: Record<string, string> = {
+  queued: "Chờ gửi",
+  sending: "Đang gửi",
+  retry: "Chờ thử lại",
+  failed: "Gửi thất bại",
+  skipped: "Đã bỏ qua",
+  unknown: "Chưa rõ kết quả",
+};
+type Draft = { text: string; batch: string; busy: boolean };
+type Composer = {
+  draft?: Draft;
+  update: (value?: Draft) => void;
+  blocked: string;
+};
+
+function useLiveChat(topic?: string) {
+  const client = useQueryClient();
+  const [online, setOnline] = useState(false);
+  useEffect(() => {
+    if (!topic) return;
+    const supabase = createSupabaseBrowserClient();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let active = true;
+    const refresh = () => {
+      if (!active || timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        void client.invalidateQueries({ queryKey: ["zalo-chat"] });
+      }, 180);
+    };
+    const channel = supabase
+      .channel(topic)
+      .on("broadcast", { event: "changed" }, refresh)
+      .subscribe((status) => {
+        if (!active) return;
+        setOnline(status === "SUBSCRIBED");
+        if (status === "SUBSCRIBED") refresh();
+      });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      void supabase.removeChannel(channel);
+    };
+  }, [topic, client]);
+  return online;
+}
+
+function Conversation({
+  person,
+  back,
+  draft,
+  update,
+  blocked,
+  online,
+}: { person: Thread; back: () => void; online: boolean } & Composer) {
+  const client = useQueryClient();
+  const { addToast } = useToast();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const sending = useRef(false);
+  const text = draft?.text ?? "";
+  useLayoutEffect(() => {
+    if (!field.current) return;
+    field.current.style.height = "auto";
+    field.current.style.height =
+      Math.min(field.current.scrollHeight, 120) + "px";
+  }, [text]);
+  async function send() {
+    if (!draft || draft.busy || sending.current || blocked || !text.trim())
+      return;
+    sending.current = true;
+    update({ ...draft, busy: true });
+    try {
+      const response = await fetch("/api/admin/zalo/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat: person.chat_id,
+          linkId: person.link_id,
+          admin: person.is_admin,
+          text,
+          batch: draft.batch,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error);
+      update();
+      bottom.current = true;
+      void client.invalidateQueries({ queryKey: ["zalo-chat"] });
+    } catch (error) {
+      update({ ...draft, busy: false });
+      addToast({
+        variant: "error",
+        title: "Chưa gửi được cho " + title(person),
+        description:
+          error instanceof Error ? error.message : "Vui lòng thử lại.",
+      });
+    } finally {
+      sending.current = false;
+    }
+  }
   const query = useChat<Message>(person.chat_id);
-  const messages = Array.from(
+  const history = Array.from(
     new Map(
       query.data?.pages.flatMap((page) =>
         page.items.map((m) => [m.id, m] as const),
       ),
     ).values(),
   ).reverse();
+  const pending = (query.data?.pages[0]?.pending ?? []).filter(
+    (item) => !history.some((m) => m.id === item.id),
+  );
+  const messages = [...history, ...pending].sort(
+    (a, b) => Date.parse(a.at_time) - Date.parse(b.at_time),
+  );
   const panel = useRef<HTMLDivElement>(null);
   const bottom = useRef(true);
   const anchor = useRef(0);
@@ -135,6 +250,12 @@ function Conversation({ person, back }: { person: Thread; back: () => void }) {
                   person.student_name !== person.display_name
                 ? "Zalo · " + person.display_name
                 : "Tài khoản Zalo"}
+            {online && (
+              <span
+                className="ml-2 inline-block size-2 rounded-full bg-emerald-500"
+                title="Đang cập nhật trực tiếp"
+              />
+            )}
           </p>
         </div>
         <button
@@ -218,19 +339,109 @@ function Conversation({ person, back }: { person: Thread; back: () => void }) {
                 </div>
                 <div className="mt-1 flex items-center justify-end gap-1 text-[11px] text-slate-600 dark:text-slate-300">
                   {time.format(new Date(m.at_time))}
-                  {!m.incoming && <CheckCheck size={14} aria-label="Đã gửi" />}
+                  {m.state ? (
+                    <span
+                      className={
+                        ["failed", "unknown", "skipped"].includes(m.state)
+                          ? "text-rose-600 dark:text-rose-300"
+                          : ""
+                      }
+                    >
+                      {delivery[m.state]}
+                    </span>
+                  ) : (
+                    !m.incoming && <CheckCheck size={14} aria-label="Đã gửi" />
+                  )}
                 </div>
               </div>
             </div>
           </div>
         ))}
       </div>
+      <form
+        className="shrink-0 border-t border-black/5 bg-white/95 px-3 py-3 dark:border-white/10 dark:bg-[#1d1d1f]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        {blocked ? (
+          <p className="px-2 py-1 text-sm text-slate-600 dark:text-slate-300">
+            {blocked}
+          </p>
+        ) : (
+          <>
+            {!person.link_id && !person.is_admin && (
+              <p className={"mb-2 px-2 " + muted}>
+                Chưa liên kết học sinh. Tránh gửi thông tin cá nhân.
+              </p>
+            )}
+            <div className="flex items-end gap-2">
+              <textarea
+                rows={1}
+                ref={field}
+                maxLength={2000}
+                readOnly={draft?.busy}
+                className="min-h-11 min-w-0 flex-1 resize-none rounded-[1.35rem] bg-slate-100 px-4 py-2.5 text-base leading-6 outline-none focus:ring-2 focus:ring-[#0066cc]/40 sm:text-sm sm:leading-6 dark:bg-white/10"
+                aria-label="Soạn tin nhắn"
+                placeholder={"Nhắn cho " + title(person) + "…"}
+                value={text}
+                onChange={(e) =>
+                  update({
+                    text: e.target.value,
+                    batch: crypto.randomUUID(),
+                    busy: false,
+                  })
+                }
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing &&
+                    window.matchMedia("(pointer:fine)").matches
+                  ) {
+                    e.preventDefault();
+                    void send();
+                  }
+                }}
+              />
+              <button
+                type="submit"
+                aria-label="Gửi tin nhắn"
+                disabled={!text.trim() || draft?.busy}
+                className="grid size-11 shrink-0 place-items-center rounded-full bg-[#0066cc] text-white transition active:scale-95 disabled:opacity-40"
+              >
+                {draft?.busy ? (
+                  <LoaderCircle size={18} className="animate-spin" />
+                ) : (
+                  <Send size={19} />
+                )}
+              </button>
+            </div>
+            {text.length >= 1800 && (
+              <p className={"mt-1 text-right " + muted}>{text.length}/2000</p>
+            )}
+          </>
+        )}
+      </form>
     </section>
   );
 }
 
-export function ZaloChat({ recipient }: { recipient: string }) {
+export function ZaloChat({
+  recipient,
+  canSend,
+  eligible,
+  pending,
+}: {
+  recipient: string;
+  canSend: boolean;
+  eligible: string[];
+  pending: string[];
+}) {
+  const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({});
   const query = useChat<Thread>();
+  const online = useLiveChat(query.data?.pages[0]?.topic);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string>();
   const [open, setOpen] = useState(Boolean(recipient));
@@ -369,6 +580,21 @@ export function ZaloChat({ recipient }: { recipient: string }) {
           <Conversation
             key={current.chat_id + String(show)}
             person={current}
+            online={online}
+            draft={drafts[current.chat_id]}
+            update={(value) =>
+              setDrafts((old) => ({ ...old, [current.chat_id]: value }))
+            }
+            blocked={
+              !canSend
+                ? "Đang tắt gửi tin qua Zalo."
+                : !current.is_admin &&
+                    current.link_id &&
+                    !eligible.includes(current.link_id) &&
+                    !pending.includes(current.link_id)
+                  ? "Liên kết không còn hiệu lực hoặc tài khoản đang tạm dừng nhận tin."
+                  : ""
+            }
             back={() => setOpen(false)}
           />
         ) : (

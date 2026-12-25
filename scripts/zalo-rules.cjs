@@ -242,7 +242,11 @@ assert.equal(server.live(), false);
     requests = 0;
   const attempt = { assignment_id: "a", submitted_at: "2026-12-20", status: "scored", score: 0 };
   const owner = { submission_id: "latest", submitted_at: attempt.submitted_at, submissions: attempt };
+  let broadcasts=0;
   const fake = {
+    channel(){return {httpSend:async(event,data)=>{
+      assert.equal(event,"changed");assert.deepEqual(data,{});broadcasts++;return {success:true};
+    }}},
     rpc(method) {
       if (method === "zalo_receive") writes++;
       return Promise.resolve({ data: method === "zalo_claim" ? [job] : data });
@@ -367,6 +371,44 @@ assert.equal(server.live(), false);
   await srv.drain(1);
   assert.deepEqual(styles, job.payload.styles);
   assert.deepEqual((await srv.resendContent(job.id, settings.settings)).styles, styles);
+  assert.ok(broadcasts>0);
+  // Exercise direct chat authorization and recipient binding without contacting Zalo.
+  let authorized=false;
+  const inserted=new Map();
+  const thread={chat_id:"c",link_id:"l",is_admin:false};
+  const route=load("src/app/api/admin/zalo/chat/route.ts",{
+    "@/lib/adminAuth":{checkAdminAuth:async()=>authorized},
+    "@/lib/zalo/server":{...srv, db:()=>({from(table){
+      return {select(){return this},eq(){return this},gte(){return this},
+        limit(){return {data:[{event_id:"1"}]}},
+        maybeSingle(){return {data:table==="zalo_threads"?thread:link}},
+        upsert(row,options){
+          assert.equal(options.ignoreDuplicates,true);
+          if(!inserted.has(row.dedup))inserted.set(row.dedup,row);
+          return {data:null};
+        }};
+    }})},
+    "next/server":{after:()=>{}},
+  });
+  const body={chat:"c",linkId:"l",admin:false,text:" Chào em! ",batch:crypto.randomUUID()};
+  const post=(patch={})=>route.POST(new Request("https://example.test/api/admin/zalo/chat",
+    {method:"POST",body:JSON.stringify({...body,...patch})}));
+  assert.equal((await post()).status,401);
+  authorized=true;
+  assert.equal((await post({text:"  "})).status,400);
+  assert.equal((await post({text:"x".repeat(2001)})).status,400);
+  assert.equal((await post({linkId:"wrong"})).status,409);
+  link.opted_out=true;
+  assert.equal((await post()).status,409);
+  link.opted_out=false;
+  assert.equal((await post()).status,202);
+  assert.equal((await post()).status,202);
+  assert.equal(inserted.size,1);
+  const saved=Array.from(inserted.values())[0];
+  assert.deepEqual([saved.chat_id,saved.link_id,saved.payload.text],["c","l","Chào em!"]);
+  thread.link_id=null;
+  assert.equal((await post({linkId:null,batch:crypto.randomUUID()})).status,202);
+  assert.equal(Array.from(inserted.values())[1].kind,"public");
   console.log("PASS Zalo rules, webhook, delivery and retries");
 })().catch((e) => {
   console.error(e);
