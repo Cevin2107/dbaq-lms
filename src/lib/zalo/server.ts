@@ -91,6 +91,7 @@ export async function resendContent(id: string, cfg: Settings) {
   const original = previous?.kind === "resend" && previous.payload?.sourceJob
     ? await find(previous.payload.sourceJob) : previous;
   if (!original || (!original.link_id && !original.chat_id)) return;
+  if (original.payload?.adminId || original.payload?.verifyAdmin) return;
   const activeLinks = db().from("zalo_links").select("id,student_id,chat_id")
     .eq("state", "approved").eq("paused", false).eq("opted_out", false);
   const link = await run((original.link_id
@@ -168,6 +169,17 @@ async function render(job: Job, cfg: Settings) {
     const message = await resendContent(p.sourceJob, cfg);
     if (message?.linkId === job.link_id) return message;
     return;
+  }
+  if (kind === "public" && (p.adminId || p.verifyAdmin)) {
+    const admin = await run(db().from("zalo_admins").select("state,code,preferences,requested_at")
+      .eq("id", p.adminId ?? p.verifyAdmin).eq("chat_id", job.chat_id).maybeSingle());
+    if (p.verifyAdmin) {
+      if (admin?.state !== "pending" || !admin.code || Date.parse(admin.requested_at) < Date.now()-600000) return;
+      return { chat: job.chat_id, text: "Yêu cầu đã gửi. Mã duyệt quản trị: " + admin.code +
+        "\nNhập mã trong Admin → Zalo Bot → Cài đặt trong 10 phút. Không chia sẻ mã này." };
+    }
+    if (admin?.state !== "approved" || (p.category && admin.preferences?.[p.category] === false)) return;
+    return { chat: job.chat_id, text: p.text };
   }
   if (kind === "public") return { chat: job.chat_id, text: p.text };
   const link = await run(db().from("zalo_links").select("*").eq("id", job.link_id).maybeSingle());
@@ -273,7 +285,7 @@ export async function drain(limit = 8) {
         .from("zalo_jobs")
         .update({
           state, reason, available: iso(available), updated_at: iso(Date.now()),
-          ...(sentText && { payload: { ...job.payload, sentText, sentStyles } }),
+          ...(sentText && !job.payload.verifyAdmin && { payload: { ...job.payload, sentText, sentStyles } }),
         })
         .eq("id", job.id)
         .eq("state", "sending"),
@@ -285,6 +297,13 @@ export async function tick(event = false) {
     c = await config();
   if (!live() || !c.enabled) return;
   await run(db().rpc("zalo_scan"));
+  const reports = await db().rpc("zalo_admin_scan", {
+    origin: process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, ""), event_only: event,
+  });
+  // The web release can precede the optional admin migration.
+  if (reports.error && reports.error.code !== "PGRST202") {
+    console.error("Zalo admin scan failed", reports.error.code);
+  }
   if (event) return;
   await run(
     db()
@@ -337,7 +356,7 @@ export async function tick(event = false) {
   await run(
     db()
       .from("zalo_config")
-      .update({ last_run: iso(now), last_error: null })
+      .update({ last_run: iso(now), last_error: reports.error && reports.error.code !== "PGRST202" ? "Không tạo được báo cáo quản trị" : null })
       .eq("singleton", true),
   );
 }

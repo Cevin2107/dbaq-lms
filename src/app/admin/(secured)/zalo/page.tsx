@@ -10,7 +10,7 @@ import { Activity, ArrowUpRight, Bell, CircleAlert, History, LayoutDashboard, Li
 import { AdminPageHeader, adminPageStyle } from "@/features/admin/components/AdminPageHeader";
 import { Button } from "@/components/ui/Button";
 import { PanelLoading } from "@/components/ui/PanelLoading";
-import { labels, reminderLabels, type NotificationPreferences, type Reminder, type Settings } from "@/lib/zalo/logic";
+import { adminAlerts, labels, reminderLabels, type NotificationPreferences, type Reminder, type Settings } from "@/lib/zalo/logic";
 
 type LinkRow = {
   id: string;
@@ -32,9 +32,11 @@ type Job = {
   updated_at: string;
   expires: string;
   sentStyles?: Run[];
+  admin?: string;
   sentText: string | null;
 };
 type Data = {
+  admins?: {id: string; display_name: string; state: string; requested_at: string; preferences: Record<string, boolean>}[] | null;
   links: LinkRow[];
   jobs: Job[];
   counts: number[];
@@ -66,6 +68,7 @@ const status: Record<string, string> = {
   unknown: "Chưa rõ kết quả",
   skipped: "Bỏ qua",
 };
+const adminKinds: Record<string, string> = { ...adminAlerts, reply: "Điểm danh", verify: "Mã duyệt quản trị" };
 const kinds: Record<string, string> = {
   ...labels,
   lesson: "Nhắc giờ học (cũ)",
@@ -222,7 +225,7 @@ export default function ZaloAdmin() {
     (j) =>
       (!recipient || recipient === j.link_id) &&
       (!filter || j.state === filter) &&
-      match(name(links.find((l) => l.id === j.link_id)) + " " + kinds[j.kind]),
+      match(j.admin ? "Quản trị " + adminKinds[j.admin] : name(links.find((l) => l.id === j.link_id)) + " " + kinds[j.kind]),
   );
   const next = c.last_run ? new Date(Math.ceil((Date.parse(c.last_run) + 1) / 300000) * 300000).toISOString() : "";
   const update = (settings: Partial<Settings>) => setDraft({ ...c, settings: { ...c.settings, ...settings } });
@@ -303,6 +306,9 @@ export default function ZaloAdmin() {
           );
         })}
       </nav>
+      {tab !== 5 && data.admins?.some(a=>a.state==="pending") && (
+        <Button variant="outline" onClick={()=>change(5)}>Yêu cầu quản trị chờ duyệt →</Button>
+      )}
       {!canSend && (
         <p className="rounded-2xl bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
           Đang tắt gửi tin. {data.live ? "Kiểm tra cài đặt thông báo." : "Chế độ gửi thật chưa được cấu hình."}
@@ -357,10 +363,10 @@ export default function ZaloAdmin() {
                 {jobs.slice(0, 5).map(job => (
                   <li key={job.id} className="space-y-1 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <strong>{name(links.find(link => link.id === job.link_id))}</strong>
+                      <strong>{job.admin ? "Quản trị" : name(links.find(link => link.id === job.link_id))}</strong>
                       <span className={"rounded-full px-2 py-1 text-xs " + (historyStatusColor[job.state] ?? "bg-slate-100 dark:bg-white/10")}>{status[job.state]}</span>
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">{kinds[job.kind] ?? job.kind} · {date(job.updated_at)}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{job.admin ? adminKinds[job.admin] : kinds[job.kind] ?? job.kind} · {date(job.updated_at)}</p>
                     <p className="line-clamp-2">{job.reason || job.sentText}</p>
                   </li>
                 ))}
@@ -684,6 +690,43 @@ export default function ZaloAdmin() {
       )}
       {tab === 5 && (
         <section className={card}>
+          <h2 className="text-lg font-bold">Zalo của quản trị viên</h2>
+          {data.admins == null ? <p>Chưa kết nối được dữ liệu quản trị. Kiểm tra migration 20261221001000_zalo_admin.sql.</p> :
+            !data.admins.some(a => a.state === "approved") && <p>Nhắn riêng cho bot lần lượt <b>/start</b> → <b>admin</b> → <b>XÁC NHẬN</b>. Nhấn Làm mới rồi nhập mã bot gửi trong 10 phút.</p>}
+          {data.admins?.map(admin => (
+            <form key={admin.id} className="space-y-3 rounded-2xl border border-slate-200 p-4 dark:border-white/10"
+              onSubmit={e => {
+                e.preventDefault();
+                const form = new FormData(e.currentTarget);
+                if (admin.state === "pending") void act("admin-link", {id: admin.id, decision:"approve", code:form.get("code")}, "Cho phép tài khoản này nhận điểm, danh sách học sinh và ghi buổi dạy?");
+                else void act("admin-link", {id:admin.id, decision:"preferences",
+                  preferences:Object.fromEntries(Object.keys(adminAlerts).map(k=>[k,form.has(k)]))});
+              }}>
+              <p className="font-semibold">{admin.display_name} · {admin.state === "pending" ? "Chờ duyệt · " + date(admin.requested_at) : "Đã kết nối"}</p>
+              {admin.state === "pending" ? (
+                <input className={field} required name="code" aria-label="Mã duyệt quản trị" placeholder="Mã 8 ký tự trên Zalo của anh" maxLength={8} minLength={8} autoComplete="off" />
+              ) : <>
+                <div className="divide-y divide-slate-200 dark:divide-white/10">
+                  {Object.entries(adminAlerts).map(([key,label]) => (
+                    <label key={key} className="flex min-h-12 items-center justify-between gap-3 py-2">
+                      {label}<input type="checkbox" role="switch" className={switchStyle} name={key} defaultChecked={admin.preferences[key] !== false}/>
+                    </label>
+                  ))}
+                </div>
+                <p className="rounded-2xl bg-blue-50 p-3 leading-relaxed dark:bg-blue-950">Một ca còn chờ, nhắn <b>TOÁN</b> hoặc <b>LÝ</b>. Nhiều ca, nhắn <b>12T 13L 14N</b> theo mã ca, N là nghỉ. Dùng <b>/diemdanh</b> để xem 7 ngày gần nhất.</p>
+              </>}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="brand" type="submit" disabled={busy}>{admin.state === "pending" ? "Duyệt quản trị" : "Lưu thông báo"}</Button>
+                <Button variant="outline" type="button" disabled={busy} onClick={()=>act("admin-link", { id:admin.id, decision:admin.state === "pending" ? "reject" : "revoke" }, "Gỡ yêu cầu hoặc kết nối quản trị này?")}>
+                  {admin.state === "pending" ? "Từ chối" : "Hủy liên kết"}
+                </Button>
+              </div>
+            </form>
+          ))}
+        </section>
+      )}
+      {tab === 5 && (
+        <section className={card}>
             <h2 className="text-lg font-bold">Bot và webhook</h2>
             <p>{connection || (data.configured ? "Đã cấu hình token · Chưa kiểm tra" : "Chưa cấu hình token")}</p>
             <div className="flex flex-wrap gap-2">
@@ -721,9 +764,9 @@ export default function ZaloAdmin() {
               <li key={job.id} className="space-y-3 rounded-[1.25rem] border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-white/5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="break-words font-semibold">{name(links.find((link) => link.id === job.link_id))}</p>
+                    <p className="break-words font-semibold">{job.admin ? "Quản trị" : name(links.find((link) => link.id === job.link_id))}</p>
                     <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                      {kinds[job.kind] ?? job.kind} · {date(job.updated_at)}
+                      {job.admin ? adminKinds[job.admin] : kinds[job.kind] ?? job.kind} · {date(job.updated_at)}
                     </p>
                   </div>
                   <span className={"rounded-full px-2.5 py-1 text-xs font-medium " +
@@ -732,7 +775,7 @@ export default function ZaloAdmin() {
                   </span>
                 </div>
                 {job.reason && <p className="text-sm text-slate-600 dark:text-slate-300">{job.reason}</p>}
-                {job.state === "sent" && (job.sentText ? (
+                {job.state === "sent" && job.admin !== "verify" && (job.sentText ? (
                   <details className="rounded-2xl bg-slate-50 px-3 py-2.5 dark:bg-black/25">
                     <summary className="cursor-pointer font-medium text-[#0066cc] dark:text-blue-300">Nội dung đã gửi</summary>
                     <ZaloMessage text={job.sentText} styles={job.sentStyles ?? []}/>
@@ -740,7 +783,7 @@ export default function ZaloAdmin() {
                 ) : (
                   <p className="text-xs text-slate-600 dark:text-slate-300">Không lưu nội dung của tin cũ này.</p>
                 ))}
-                {job.state === "sent" && (
+                {job.state === "sent" && !job.admin && (
                   <Button variant="outline" disabled={busy}
                     onClick={() => act("preview-resend", { id: job.id })}>
                     Gửi lại

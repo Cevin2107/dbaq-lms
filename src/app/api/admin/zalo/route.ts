@@ -2,7 +2,7 @@ import { validStyles } from "@/lib/zalo/styles";
 import { after } from "next/server";
 import { checkAdminAuth } from "@/lib/adminAuth";
 import { bot, config, db, drain, live, resendContent, run, snapshot, webhookUrl } from "@/lib/zalo/server";
-import { defaults, labels, limitText, plan, reminderLabels, type Reminder } from "@/lib/zalo/logic";
+import { adminAlerts, defaults, labels, limitText, plan, reminderLabels, type Reminder } from "@/lib/zalo/logic";
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 async function listLinks() {
@@ -17,7 +17,9 @@ async function listLinks() {
 export async function GET() {
   if (!(await checkAdminAuth())) return fail("Cần đăng nhập", 401);
   try {
-    const [c, links, jobs, counts] = await Promise.all([
+    const [admins, c, links, jobs, counts] = await Promise.all([
+      db().from("zalo_admins").select("id,display_name,state,requested_at,preferences")
+        .or("state.eq.approved,and(state.eq.pending,requested_at.gt." + new Date(Date.now()-600000).toISOString() + ")"),
       config(),
       listLinks(),
       run(
@@ -37,9 +39,10 @@ export async function GET() {
     ]);
     return Response.json(
       {
-        c, links, counts, live: live(), configured: !!process.env.ZALO_BOT_TOKEN,
+        admins: admins.data, c, links, counts, live: live(), configured: !!process.env.ZALO_BOT_TOKEN,
         jobs: jobs?.map(({ payload, ...job }) => ({
           ...job,
+          admin: payload?.adminId ? payload.category : payload?.verifyAdmin ? "verify" : undefined,
           sentStyles: job.state === "sent" ? payload?.sentStyles ?? [] : [],
           sentText: job.state === "sent" ? payload?.sentText ?? payload?.text ?? null : null,
         })),
@@ -74,7 +77,25 @@ export async function POST(req: Request) {
           (hook.ok && hook.result?.url === webhookUrl() ? "URL webhook khớp" : "Chưa xác nhận đúng URL webhook"),
       });
     }
-    if (action === "settings") {
+    if (action === "admin-link") {
+      const table = db().from("zalo_admins");
+      const id = body.id;
+      if (typeof id !== "string") return fail("Thiếu yêu cầu.");
+      if (body.decision === "approve") {
+        if (typeof body.code !== "string" || !/^[0-9a-f]{8}$/i.test(body.code.trim())) return fail("Nhập mã 8 ký tự từ bot.");
+        const approved = await table.update({ state: "approved", code: null, approved_at: new Date().toISOString() })
+          .eq("id", id).eq("state", "pending").eq("code", String(body.code).trim().toUpperCase())
+          .gt("requested_at", new Date(Date.now()-600000).toISOString()).select("id").maybeSingle();
+        if (approved.error || !approved.data) return fail("Mã sai, yêu cầu hết hạn hoặc đã có quản trị viên.");
+      } else if (body.decision === "preferences") {
+        const prefs = body.preferences;
+        if (!prefs || Object.keys(adminAlerts).some(k => typeof prefs[k] !== "boolean")) return fail("Kiểm tra các lựa chọn.");
+        await run(table.update({ preferences: Object.fromEntries(Object.keys(adminAlerts).map(k => [k,prefs[k]])) })
+          .eq("id", id).eq("state","approved").select("id").single());
+      } else if (body.decision === "reject" || body.decision === "revoke") {
+        await run(table.delete().eq("id", id).eq("state", body.decision === "reject" ? "pending" : "approved").select("id").single());
+      } else return fail("Thao tác không hợp lệ.");
+    } else if (action === "settings") {
       const s = body.settings;
       const time = /^([01]\d|2[0-3]):[0-5]\d$/;
       if (

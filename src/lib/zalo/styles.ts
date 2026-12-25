@@ -43,7 +43,7 @@ export function automaticStyles(text: string): Run[] {
       const pos = offset + line.indexOf(value);
       cells.fill(styles, pos, pos + value.length);
     };
-    if (!offset && /^(📅|📊|📚|⏰|🗓️?|⚠️?|⌛|🔔)/u.test(line)) mark(line, "b", "f_18");
+    if (!offset && /^(📋|✅|📅|📊|📚|⏰|🗓️?|⚠️?|⌛|🔔)/u.test(line)) mark(line, "b", "f_18");
     else if (/^(🔷|👉)/u.test(line)) mark(line, "b");
     else if (/^(?:\d️⃣){2} /u.test(line)) mark(line.replace(/ \([^()]*\)$/, ""), "b");
     else if (/^(Tuần tới|Em làm tốt|Em nhớ chuẩn bị|Nếu còn bài|❗)/u.test(line)) mark(line, "i");
@@ -55,11 +55,11 @@ export function automaticStyles(text: string): Run[] {
       if (urgent) mark(line, "b", "c_db342e");
       else if (line.startsWith("🕒")) mark(line, "b", "c_f27806");
     } else if (!line.startsWith("❗") && !line.includes("://")) {
-      for (const m of line.matchAll(/đã nhận yêu cầu|đã gửi yêu cầu|đã liên kết|họ tên đầy đủ|số tương ứng|XÁC NHẬN|HỦY|\/start|\/help|\d+\/\d+ bài|\d+ giờ(?: \d+ phút)?|buổi (?:sáng|chiều|tối)/gu)) mark(m[0], "b");
+      for (const m of line.matchAll(/#\d+|TOÁN|LÝ|\/diemdanh|Chưa nộp|Đã nộp|Điểm TB|đã nhận yêu cầu|đã gửi yêu cầu|đã liên kết|họ tên đầy đủ|số tương ứng|XÁC NHẬN|HỦY|\/start|\/help|\d+\/\d+ bài|\d+ giờ(?: \d+ phút)?|buổi (?:sáng|chiều|tối)/gu)) mark(m[0], "b");
       for (const m of line.matchAll(/\d{2}:\d{2}–\d{2}:\d{2}|\d{2}\/\d{2}\/\d{4}/g)) mark(m[0], "b");
     }
     const score = line.match(/(\d+(?:[.,]\d+)?)\/10(?=\s|$)/);
-    if (score && /^(?:Điểm của em:|⭐ Điểm trung bình:)| · [0-9.,]+\/10$/.test(line) && !line.includes("://")) {
+    if (score && /^(?:Điểm:|Điểm của em:|⭐ Điểm trung bình:)| · [0-9.,]+\/10$/.test(line) && !line.includes("://")) {
       const n = Number(score[1].replace(",", "."));
       mark(score[0], "b", n >= 8 ? "c_15a85f" : n >= 5 ? "c_f27806" : "c_db342e");
     }

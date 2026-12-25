@@ -1,3 +1,10 @@
+export const adminAlerts = {
+  daily: "21:00 · Bài còn hạn và tình hình nộp",
+  submission: "Bài vừa nộp và điểm số",
+  expired: "Bài hết hạn và liên kết gia hạn",
+  monthly: "23:00 ngày cuối tháng · Thống kê dạy",
+  attendance: "Điểm danh · 10:00, 16:00, 21:00",
+};
 export const labels = {
   new: "Bài tập mới",
   daily: "Tổng hợp bài tập",
@@ -63,6 +70,9 @@ export type Snapshot = { name: string; slots: Slot[]; work: Work[] };
 export type Payload = Partial<Work> & {
   cmd?: string;
   template?: Reminder;
+  adminId?: string;
+  category?: string;
+  verifyAdmin?: string;
   sourceJob?: string;
   styles?: import("./styles").Run[];
   text?: string;
