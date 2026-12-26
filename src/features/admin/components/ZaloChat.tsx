@@ -461,26 +461,27 @@ export function ZaloChat({
       ? threads.find((t) => t.link_id === recipient)
       : list[0];
   const show = Boolean(open && current);
+  const { hasNextPage, isFetching, error, fetchNextPage } = query;
   useEffect(() => {
     if (!selected && current) setSelected(current.chat_id);
   }, [current, selected]);
   useEffect(() => {
     if (
       (search || (recipient && !current)) &&
-      query.hasNextPage &&
-      !query.isFetching &&
-      !query.error
+      hasNextPage &&
+      !isFetching &&
+      !error
     ) {
-      void query.fetchNextPage();
+      void fetchNextPage();
     }
   }, [
     search,
     recipient,
     current,
-    query.hasNextPage,
-    query.isFetching,
-    query.error,
-    query.fetchNextPage,
+    hasNextPage,
+    isFetching,
+    error,
+    fetchNextPage,
   ]);
   return (
     <div className="grid h-[min(72dvh,760px)] min-h-[390px] min-w-0 grid-cols-1 overflow-hidden rounded-[2rem] border border-slate-200/80 bg-white/80 shadow-sm backdrop-blur-xl md:grid-cols-[minmax(260px,32%)_minmax(0,1fr)] dark:border-white/10 dark:bg-[#1d1d1f]/80">

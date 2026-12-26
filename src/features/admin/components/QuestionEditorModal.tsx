@@ -68,7 +68,12 @@ export function QuestionEditorModal({ assignmentId, isOpen, onClose, onSuccess, 
       }
       setError("");
     }
-  }, [isOpen, editingQuestion]);
+  }, [isOpen, editingQuestion, isQuiz]);
+
+  useEffect(() => {
+    if (!isOpen || !imageFile || !previewUrl.startsWith("blob:")) return;
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [isOpen, imageFile, previewUrl]);
 
   const applyImageFile = (file: File) => {
     setImageFile(file);
