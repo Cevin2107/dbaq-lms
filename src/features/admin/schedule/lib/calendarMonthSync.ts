@@ -1,6 +1,6 @@
 import { getVietnamCalendarMonth, vietnamOffset, type CalendarMonth } from "@/lib/vietnamCalendar";
 
-const completedKey = "dbaq-lms:calendar-sync:completed-month";
+const completedKey = "dbaq-lms:calendar-sync:completed-month-v2";
 const snoozedKey = "dbaq-lms:calendar-sync:snoozed-date";
 const memory = new Map<string, string>();
 
@@ -38,10 +38,23 @@ export function isCalendarReminderStorageKey(key: string | null) {
   return key === null || key === completedKey || key === snoozedKey;
 }
 
+export async function refreshCalendarReminder(signal: AbortSignal) {
+  const month = getCalendarReminder();
+  if (!month) return null;
+  try {
+    const response = await fetch("/api/admin/schedule-registrations/apply-month", { signal, cache: "no-store" });
+    if (!response.ok) throw new Error(String(response.status));
+    const data = await response.json();
+    if (!signal.aborted && data?.completed === true && data.period === monthKey(month)) {
+      savePreference(completedKey, data.period);
+    }
+  } catch (error) {
+    if (!signal.aborted) console.warn("Calendar reminder status unavailable", error);
+  }
+  return getCalendarReminder();
+}
+
 export async function syncCurrentCalendarMonth() {
-  // Dismiss on confirmation even when Google Calendar returns a partial error.
-  const requested = monthKey(getVietnamCalendarMonth());
-  if ((readPreference(completedKey) ?? "") < requested) savePreference(completedKey, requested);
   const response = await fetch("/api/admin/schedule-registrations/apply-month", { method: "POST" }).catch((error) => {
     throw new Error("Lỗi kết nối khi đồng bộ Google Calendar.", { cause: error });
   });

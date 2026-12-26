@@ -117,6 +117,9 @@ async function apply(msg) {
   await apply("/dadong An Minh | 100000");
   await apply("/hoantac");
   await apply("/suagia An Minh | 250000");
+  assert.equal((await one("select session_fee from teaching_sessions")).session_fee, 200000);
+  await db.exec("insert into teaching_sessions(student_id,subject,teaching_date) select id,'Ly',current_date from students where name='An Minh'");
+  assert.match(await say("/hocphi An Minh"), /450\.000/);
   await apply("/moca 2 | Ca 1");
   await apply("/themca An Minh | 2 Ca 1");
   await apply("/dongbo");
@@ -143,8 +146,21 @@ async function apply(msg) {
       "',submitted_at from submissions",
   );
   await db.exec(`update zalo_config set settings='{"results":true}'; insert into questions(assignment_id,type,content,"order",points) select id,'mcq','test',1,1 from assignments;`);
+  await db.exec("insert into answers(submission_id,question_id) select s.id,q.id from submissions s join questions q using(assignment_id)");
+  const regrade = async () => (await one("select save_submission_regrade(submission_id,jsonb_build_array(jsonb_build_object('questionId',question_id,'pointsAwarded',0.7,'isCorrect',false))) r from answers")).r;
+  const result = await regrade();
+  assert.equal(result.newScore, 8.5);
+  assert.equal(result.calculatedScore, 7);
+  assert.equal(result.overridden, true);
   await apply("/guiketqua An Minh | Đề A");
   assert.equal((await one("select payload->>'score' s from zalo_jobs where kind='results'")).s,"8.5");
+  await apply("/suadiem Đề A | An Minh | tự động");
+  assert.equal(Number((await one("select score from submissions")).score),7);
+  assert.equal((await regrade()).overridden,false);
+  await apply("/chamdiem Đề A | An Minh | 0");
+  assert.equal((await regrade()).newScore,0);
+  await db.exec("update submissions set submitted_at=now()");
+  assert.equal((await regrade()).newScore,7);
   await say("/anbai Đề A");
   await db.exec(
     "update zalo_actions set created_at=now()-interval '6 minutes' where status='preview'",
@@ -178,6 +194,11 @@ async function apply(msg) {
   await db.exec(
     "update zalo_actions set status='failed' where action='dongbo'",
   );
+  await db.exec("insert into zalo_jobs(chat_id,dedup,kind,state) select chat_id,'admin:'||id||':sync:'||to_char(now() at time zone 'Asia/Ho_Chi_Minh','YYYY-MM')||':1','public','retry' from zalo_admins");
+  await db.exec("insert into calendar_sync_months(period) select to_char(now() at time zone 'Asia/Ho_Chi_Minh','YYYY-MM')");
+  assert.equal((await one("select state from zalo_jobs where dedup like 'admin:%:sync:%:1'")).state, "skipped");
+  assert.match(await say("ĐỒNG BỘ " + month), /đã đồng bộ/);
+  await db.exec("delete from calendar_sync_months");
   assert.match(await say("ĐỒNG BỘ " + month), /Đang đồng bộ/);
   assert.match(await say("ĐỒNG BỘ " + month), /đã có/);
   await db.exec("update zalo_admins set preferences='{\"commands\":false}'");

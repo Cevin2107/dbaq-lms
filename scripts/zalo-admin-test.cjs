@@ -17,6 +17,7 @@ const fs = require("fs"),
   );
   await sql(schema.slice(schema.indexOf("create table public.zalo_admins"),schema.indexOf("-- BEGIN ZALO_REPORTS_AND_LINKING")));
   await sql("create table zalo_events(id bigint primary key);alter table teaching_sessions add column id uuid default gen_random_uuid();");
+  await sql(schema.slice(schema.indexOf("-- BEGIN LMS_SYNC_STATE"), schema.indexOf("-- END LMS_SYNC_STATE")));
   await sql(m);
   await sql(
     "update zalo_config set enabled=true;insert into student_profiles values(gen_random_uuid(),'Minh'),(gen_random_uuid(),'An');insert into students select gen_random_uuid(),full_name,200000 from student_profiles;",

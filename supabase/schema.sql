@@ -736,6 +736,38 @@ GRANT EXECUTE ON FUNCTION public.save_student_weekly_schedule(uuid, uuid[], uuid
 
 alter table public.answers add column if not exists regrade_sub_answers jsonb;
 
+-- BEGIN LMS_SYNC_STATE
+create table if not exists public.calendar_sync_months (
+  period text primary key check (period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  synced_at timestamptz not null default now()
+);
+create table if not exists public.submission_score_overrides (
+  submission_id uuid primary key references public.submissions(id) on delete cascade,
+  submitted_at timestamptz not null,
+  calculated_score numeric
+);
+alter table public.calendar_sync_months enable row level security;
+alter table public.submission_score_overrides enable row level security;
+revoke all on public.calendar_sync_months, public.submission_score_overrides from public, anon, authenticated;
+grant all on public.calendar_sync_months, public.submission_score_overrides to service_role;
+
+alter table public.teaching_sessions add column if not exists session_fee integer;
+update public.teaching_sessions t set session_fee=s.salary_per_session
+from public.students s where t.student_id=s.id and t.session_fee is null;
+alter table public.teaching_sessions alter column session_fee set not null;
+
+create or replace function public.snapshot_session_fee() returns trigger
+language plpgsql set search_path='' as $$
+begin
+  select salary_per_session into strict new.session_fee from public.students where id=new.student_id;
+  return new;
+end;
+$$;
+drop trigger if exists snapshot_session_fee on public.teaching_sessions;
+create trigger snapshot_session_fee before insert on public.teaching_sessions
+for each row execute function public.snapshot_session_fee();
+-- END LMS_SYNC_STATE
+
 create or replace function public.save_submission_regrade(p_submission_id uuid, p_answers jsonb)
 returns jsonb
 language plpgsql
@@ -747,6 +779,8 @@ declare
   total_points numeric;
   max_points numeric;
   final_score numeric;
+  effective_score numeric;
+  overridden boolean;
 begin
   select assignment_id into assignment
   from public.submissions where id = p_submission_id for update;
@@ -781,8 +815,15 @@ begin
   from public.questions where assignment_id = assignment and type <> 'section';
 
   final_score := round(total_points * 10 / max_points, 2);
-  update public.submissions set score = final_score where id = p_submission_id;
-  return jsonb_build_object('newScore', final_score, 'totalPoints', total_points, 'totalAssignmentPoints', max_points);
+  update public.submission_score_overrides o set calculated_score=final_score
+  from public.submissions s where s.id=p_submission_id and o.submission_id=s.id and o.submitted_at=s.submitted_at
+  returning s.score into effective_score;
+  overridden := found;
+  if not overridden then
+    effective_score := final_score;
+    update public.submissions set score=final_score where id=p_submission_id;
+  end if;
+  return jsonb_build_object('newScore', effective_score, 'calculatedScore', final_score, 'overridden', overridden, 'totalPoints', total_points, 'totalAssignmentPoints', max_points);
 end;
 $$;
 
@@ -1382,6 +1423,39 @@ create table if not exists public.zalo_actions(
  action text not null, summary text not null, args jsonb not null default '{}',
  status text not null default 'preview', created_at timestamptz not null default now(), result text
 );
+-- BEGIN SYNC_RECEIPTS
+create or replace function public.skip_completed_calendar_prompt() returns trigger
+language plpgsql set search_path='' as $$
+begin
+  update public.zalo_jobs set state='skipped', reason='Tháng này đã đồng bộ', updated_at=now()
+  where state in ('queued','retry') and dedup like 'admin:%:sync:'||new.period||':%';
+  return new;
+end $$;
+drop trigger if exists skip_completed_calendar_prompt on public.calendar_sync_months;
+create trigger skip_completed_calendar_prompt after insert or update on public.calendar_sync_months
+for each row execute function public.skip_completed_calendar_prompt();
+
+insert into public.calendar_sync_months(period,synced_at)
+select args->>'period',max(created_at) from public.zalo_actions
+where action='dongbo' and status='done' and result like 'Tháng % ca đồng bộ%'
+  and args->>'period' ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
+group by args->>'period' on conflict do nothing;
+
+-- Only preserve logged adjustments still matching the exact submission and current grade.
+with changes as (
+  select s.id,s.submitted_at,s.score,a.args,
+    first_value(a.args->'before'->>'score') over (partition by s.id order by a.created_at,a.id) original,
+    row_number() over (partition by s.id order by a.created_at desc,a.id desc) pos
+  from public.zalo_actions a join public.submissions s on s.id::text=a.args->>'target'
+    and s.submitted_at=(a.args->'before'->>'submitted_at')::timestamptz
+  where a.action in ('suadiem','chamdiem') and a.status='done'
+)
+insert into public.submission_score_overrides(submission_id,submitted_at,calculated_score)
+select id,submitted_at,original::numeric from changes
+where pos=1 and not (args?'reset') and score=(args->>'score')::numeric
+on conflict do nothing;
+-- END SYNC_RECEIPTS
+
 create index if not exists zalo_action_recent on public.zalo_actions(admin_id,created_at desc);
 create table if not exists public.zalo_payments(
  id uuid primary key, student_id uuid references students not null, period date not null, amount bigint not null check(amount>0),
@@ -1495,7 +1569,20 @@ begin
  elsif op='suadiemdanh' then
    update teaching_sessions set subject=j->>'subject' where id=target and subject=j->>'old';
  elsif op in ('suadiem','chamdiem') then
-   update submissions s set score=(j->>'score')::numeric,status='scored' where id=target and to_jsonb(s)=j->'before';
+   perform 1 from submissions s where id=target and to_jsonb(s)=j->'before' for update;
+   if not found then raise sqlstate 'P0002'; end if;
+   if j?'reset' then
+     delete from submission_score_overrides o using submissions s
+     where o.submission_id=target and s.id=target and s.submitted_at=o.submitted_at
+       and o.calculated_score=(j->>'score')::numeric;
+     if not found then raise sqlstate 'P0002'; end if;
+   else
+     insert into submission_score_overrides as o(submission_id,submitted_at,calculated_score)
+     select id,submitted_at,score from submissions where id=target
+     on conflict(submission_id) do update set submitted_at=excluded.submitted_at,calculated_score=excluded.calculated_score
+     where o.submitted_at<>excluded.submitted_at;
+   end if;
+   update submissions set score=(j->>'score')::numeric,status='scored' where id=target;
  else return 'Lệnh chưa được hỗ trợ.'; end if;
  get diagnostics n=row_count;
  if n<>coalesce(jsonb_array_length(j->'ids'),1) then raise exception 'stale' using errcode='P0002'; end if;
@@ -1517,8 +1604,9 @@ begin
  if a.preferences->'commands'='false'::jsonb then return 'Quản trị qua Zalo đang tắt. Anh Quân có thể bật lại trong Cài đặt trên web.'; end if;
  if k='dong bo '||to_char(today,'MM/YYYY') and exists(select from zalo_jobs where
  dedup='admin:'||a.id||':sync:'||to_char(today,'YYYY-MM')||':0' and state='sent' and expires>now()) then
+   if exists(select from calendar_sync_months where period=to_char(today,'YYYY-MM')) then return 'Tháng này đã đồng bộ Google Calendar rồi nhé.'; end if;
    if exists(select from zalo_actions where admin_id=a.id and action='dongbo' and args->>'period'=to_char(today,'YYYY-MM')
-      and status in ('queued','running','done')) then return 'Tháng này đã có yêu cầu đồng bộ. Nhắn /nhatky để kiểm tra nhé.'; end if;
+      and status in ('queued','running')) then return 'Tháng này đã có yêu cầu đồng bộ. Nhắn /nhatky để kiểm tra nhé.'; end if;
    insert into zalo_actions(admin_id,event_id,action,summary,status,args) values(a.id,eid,'dongbo','Đồng bộ lịch tháng '||to_char(today,'MM/YYYY'),'queued',jsonb_build_object('period',to_char(today,'YYYY-MM')));
    return 'Đang đồng bộ lịch tháng '||to_char(today,'MM/YYYY')||'. Mình sẽ báo khi xong.';
  end if;
@@ -1632,6 +1720,7 @@ Gia hạn hai bài đến 22 giờ ngày mai
 
 Sửa tổng điểm trên thang 10
 /suadiem Đề A | An Minh | 8,5
+/suadiem Đề A | An Minh | tự động · Bỏ điểm nhập tay
 
 Công bố điểm cho học sinh
 /congbo Đề A
@@ -1676,7 +1765,7 @@ Dùng số 2 đến 7 cho thứ Hai đến thứ Bảy, số 8 cho Chủ nhật.
 Ghi nhận vừa thu thêm 500.000 đồng
 /dadong An Minh | 500000
 
-Đổi đơn giá thành 250.000 đồng mỗi buổi, áp dụng cả buổi đã dạy
+Đổi đơn giá thành 250.000 đồng mỗi buổi, chỉ áp dụng khi điểm danh mới
 /suagia An Minh | 250000$guide$
  when '5' then $guide$📋 TIN NHẮN VÀ LIÊN KẾT
 /guitin · Xem mẫu gửi tin
@@ -1758,19 +1847,20 @@ Khi dùng mẫu, thay tên bài và họ tên học sinh. Giữ dấu | để ng
  end if;
  elsif op in ('hocphi','phieuthu','chuadong','doanhthu','banggia') then
  with fees as (select s.name,s.salary_per_session price,
+ coalesce((select sum(session_fee) from teaching_sessions where student_id=s.id and teaching_date between firstday and today),0) fee,
  (select count(*) from teaching_sessions where student_id=s.id and teaching_date between firstday and today) lessons,
  coalesce((select sum(amount_paid.amount) from zalo_payments amount_paid where student_id=s.id and period=firstday),0) paid
  from students s where strpos(zalo_key(s.name),q)>0)
  select string_agg(name||case when op='banggia' then ' · '||translate(to_char(price,'FM999,999,999,990'),',','.')||'đ/buổi'
- else ' · '||lessons||E' buổi\nHọc phí: '||translate(to_char(lessons*price,'FM999,999,999,990'),',','.')||'đ · Đã thu: '||translate(to_char(paid,'FM999,999,999,990'),',','.')||'đ'||
- case when paid<lessons*price then E'\nCòn thiếu: '||translate(to_char(lessons*price-paid,'FM999,999,999,990'),',','.')||'đ' else '' end end,E'\n\n' order by name)
- ||case when op='banggia' then '' else E'\n\n🔷 TỔNG CỘNG\nDự kiến: '||translate(to_char(sum(lessons*price),'FM999,999,999,990'),',','.')||E'đ\nĐã thu: '||translate(to_char(sum(paid),'FM999,999,999,990'),',','.')||'đ' end into body from fees where op<>'chuadong' or lessons*price>paid;
+ else ' · '||lessons||E' buổi\nHọc phí: '||translate(to_char(fee,'FM999,999,999,990'),',','.')||'đ · Đã thu: '||translate(to_char(paid,'FM999,999,999,990'),',','.')||'đ'||
+ case when paid<fee then E'\nCòn thiếu: '||translate(to_char(fee-paid,'FM999,999,999,990'),',','.')||'đ' else '' end end,E'\n\n' order by name)
+ ||case when op='banggia' then '' else E'\n\n🔷 TỔNG CỘNG\nDự kiến: '||translate(to_char(sum(fee),'FM999,999,999,990'),',','.')||E'đ\nĐã thu: '||translate(to_char(sum(paid),'FM999,999,999,990'),',','.')||'đ' end into body from fees where op<>'chuadong' or fee>paid;
  return case op when 'banggia' then '📋 ĐƠN GIÁ MỖI BUỔI' when 'chuadong' then '📋 HỌC PHÍ CÒN THIẾU' else '📋 HỌC PHÍ' end||
  ' · '||to_char(today,'MM/YYYY')||E'\n'||coalesce(body,'Không có khoản phù hợp.')||E'\n\n/lenh 4 · Xem cách ghi nhận tiền đã thu';
  elsif op in ('dadong','dongmotphan','suagia') then
  if coalesce(v,'') !~ '^[1-9][0-9]{0,8}$' then return '/'||op||' Họ tên | Số tiền (VD 500000)'; end if;
  select * into strict st from students where zalo_key(name)=q;
- note:=case when op='suagia' then 'Đổi đơn giá mỗi buổi (áp dụng cả buổi cũ)' else 'Ghi thêm tiền đã thu tháng '||to_char(today,'MM/YYYY') end||' · '||st.name||' · '||translate(to_char(v::bigint,'FM999,999,999,990'),',','.')||'đ';
+ note:=case when op='suagia' then 'Đổi đơn giá mỗi buổi (chỉ áp dụng khi điểm danh mới)' else 'Ghi thêm tiền đã thu tháng '||to_char(today,'MM/YYYY') end||' · '||st.name||' · '||translate(to_char(v::bigint,'FM999,999,999,990'),',','.')||'đ';
  j:=jsonb_build_object('target',st.id,'amount',v,'old',st.salary_per_session,'period',firstday);
  elsif op='hoantac' then
  select * into strict task from zalo_actions where admin_id=a.id and status='done' and created_at>now()-interval '5 minutes' order by created_at desc limit 1;
@@ -1924,9 +2014,16 @@ Dùng dấu | giữa tên bài và người nhận. Bot sẽ bỏ qua những em
  else return '/suabai Tên bài | phút | 45 hoặc /suabai Tên bài | điểm | 10'; end if;
  elsif op in ('suadiem','chamdiem') then
  select * into strict sub from submissions where assignment_id=b.id and zalo_key(student_name)=zalo_key(v);
+ if zalo_key(w)='tu dong' then
+   select calculated_score::text into w from submission_score_overrides where submission_id=sub.id and submitted_at=sub.submitted_at;
+   if w is null then return 'Chưa có điểm tự động để khôi phục. Anh Quân chấm từng câu trên web trước nhé.'; end if;
+   j:=jsonb_build_object('target',sub.id,'before',to_jsonb(sub),'reset',true,'score',w);
+   note:=note||' · '||sub.student_name||' → dùng lại điểm tự động '||w||'/10';
+ else
  if coalesce(w,'') !~ '^[0-9]{1,3}([.,][0-9]{1,2})?$' or replace(w,',','.')::numeric>10 then return E'Nhập điểm từ 0 đến 10, tối đa hai chữ số sau dấu phẩy. Ví dụ\n/suadiem Đề A | An Minh | 8,5'; end if;
- note:=note||' · '||sub.student_name||' → '||w||' điểm (tổng bài)';
+ note:=note||' · '||sub.student_name||' → '||w||' điểm (giữ khi chấm lại từng câu)';
  j:=jsonb_build_object('target',sub.id,'before',to_jsonb(sub),'score',replace(w,',','.'));
+ end if;
  elsif op in ('giaobai','thubai') then
  if coalesce(v,'')='' then return '/giaobai Tên bài | Họ tên, Họ tên'; end if;
  if zalo_key(v) ~ '^lop ([1-9]|1[012])$' and op='giaobai' then
@@ -2069,7 +2166,8 @@ begin
  update zalo_actions set status='expired' where status='queued' and created_at<now()-interval '10 minutes';
  update zalo_actions set status='failed',result='Quá thời gian. Kiểm tra Google Calendar trước khi thử lại.' where status='running' and created_at<now()-interval '15 minutes';
  if extract(day from today)=1 and hr>=7 and a.preferences->'commands' is distinct from 'false'::jsonb
- and not exists(select from zalo_actions where admin_id=a.id and action='dongbo' and args->>'period'=to_char(today,'YYYY-MM') and status in ('done','queued','running'))
+ and not exists(select from calendar_sync_months where period=to_char(today,'YYYY-MM'))
+ and not exists(select from zalo_actions where admin_id=a.id and action='dongbo' and args->>'period'=to_char(today,'YYYY-MM') and status in ('queued','running'))
  and not exists(select from zalo_jobs where dedup='admin:'||a.id||':sync:'||to_char(today,'YYYY-MM')||':0') then
    perform zalo_admin_send(a,'sync',to_char(today,'YYYY-MM'),
     E'📅 THÁNG MỚI · '||to_char(today,'MM/YYYY')||E'\nAnh Quân muốn đồng bộ lịch tháng này lên Google Calendar không? Nhắn ĐỒNG BỘ '||to_char(today,'MM/YYYY')||' để xác nhận hôm nay, hoặc bỏ qua nếu chưa cần nhé.',
@@ -2147,8 +2245,8 @@ begin
    select string_agg(student_name||': '||lessons||' buổi · '||
        replace(to_char(fee,'FM999,999,999,999,990'),',','.')||' đ',E'\n' order by student_name),coalesce(sum(fee),0)
      into details,tuition from (
-     select st.name student_name,count(*) lessons,count(*)*coalesce(st.salary_per_session,0) fee from teaching_sessions ts join students st on st.id=ts.student_id
-     where teaching_date between date_trunc('month',today)::date and today group by st.id,st.name,st.salary_per_session
+     select st.name student_name,count(*) lessons,sum(ts.session_fee) fee from teaching_sessions ts join students st on st.id=ts.student_id
+     where teaching_date between date_trunc('month',today)::date and today group by st.id,st.name
    ) totals;
    tally:=concat_ws(E'\n\n',tally,details,'Học phí dự kiến: '||replace(to_char(tuition,'FM999,999,999,999,990'),',','.')||' đ');
    perform zalo_admin_send(a,'monthly',key_date,'📊 THỐNG KÊ DẠY · '||to_char(today,'MM/YYYY')||E'\n'||tally||

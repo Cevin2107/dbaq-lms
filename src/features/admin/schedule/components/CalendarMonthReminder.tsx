@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { vietnamOffset, type CalendarMonth } from "@/lib/vietnamCalendar";
 import {
-  getCalendarReminder, isCalendarReminderStorageKey, snoozeCalendarReminder, syncCurrentCalendarMonth,
+  getCalendarReminder, refreshCalendarReminder, isCalendarReminderStorageKey, snoozeCalendarReminder, syncCurrentCalendarMonth,
 } from "../lib/calendarMonthSync";
 
 export function CalendarMonthReminder() {
@@ -17,10 +17,16 @@ export function CalendarMonthReminder() {
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
+    let request: AbortController | undefined;
     const update = () => {
+      request?.abort();
       clearTimeout(timer);
       const now = new Date();
-      setMonth(getCalendarReminder(now));
+      request = new AbortController();
+      const { signal } = request;
+      void refreshCalendarReminder(signal).then((value) => {
+        if (!signal.aborted) setMonth(value);
+      });
       const local = new Date(now.getTime() + vietnamOffset);
       local.setUTCHours(24, 0, 0, 0);
       timer = setTimeout(update, local.getTime() - vietnamOffset - now.getTime());
@@ -29,10 +35,15 @@ export function CalendarMonthReminder() {
       if (isCalendarReminderStorageKey(event.key)) update();
     };
     update();
+    const poll = setInterval(() => {
+      if (!document.hidden && !inFlight.current && getCalendarReminder()) update();
+    }, 60000);
     window.addEventListener("focus", update);
     window.addEventListener("storage", onStorage);
     return () => {
       clearTimeout(timer);
+      request?.abort();
+      clearInterval(poll);
       window.removeEventListener("focus", update);
       window.removeEventListener("storage", onStorage);
     };

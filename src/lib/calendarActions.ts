@@ -407,6 +407,15 @@ async function syncCore() {
       }
     }
 
+    if (!failedCount && successCount + existingCount + outsideMonthCount > 0) {
+      const period = targetYear + "-" + String(targetMonth).padStart(2, "0");
+      const { error } = await supabaseAdmin.from("calendar_sync_months")
+        .upsert({ period, synced_at: new Date().toISOString() });
+      if (error) {
+        console.error("Calendar completion not recorded", error);
+        throw new Error("Đã xử lý lịch nhưng chưa lưu được trạng thái tháng. Vui lòng thử lại.");
+      }
+    }
     return NextResponse.json({
       success: true,
       count: successCount,

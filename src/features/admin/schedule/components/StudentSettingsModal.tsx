@@ -172,7 +172,7 @@ export function StudentSettingsModal({ students, onClose, onUpdate, onDelete }: 
           </div>
 
           <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/30 rounded-2xl p-3.5 text-xs font-medium text-[#0066cc] dark:text-blue-300">
-            Thay đổi mức lương sẽ tự động cập nhật lại tổng học phí trong hóa đơn và thống kê.
+            Đơn giá mới chỉ áp dụng cho các buổi điểm danh sau khi lưu. Các buổi đã ghi nhận giữ nguyên học phí.
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2">

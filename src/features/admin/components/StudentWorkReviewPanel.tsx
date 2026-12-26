@@ -180,7 +180,9 @@ export const StudentWorkReviewPanel = memo(function StudentWorkReviewPanel({
         setGradeNotice({ text: result?.error || "Không thể cập nhật điểm. Vui lòng thử lại.", error: true });
         return;
       }
-      setGradeNotice({ text: `Đã lưu điểm mới: ${result.newScore}/10` });
+      setGradeNotice({ text: result.overridden
+        ? `Đã lưu điểm từng câu (tổng ${result.calculatedScore}/10). Điểm chính thức vẫn là ${result.newScore.toLocaleString("vi-VN")}/10 theo Zalo. Để dùng điểm từng câu, nhắn /suadiem Tên bài | Họ tên | tự động.`
+        : `Đã lưu điểm mới: ${result.newScore}/10` });
       setRegradingMode(false);
       setRegradeAnswers(new Map());
       await onGraded();

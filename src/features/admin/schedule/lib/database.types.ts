@@ -12,6 +12,7 @@ export interface Student {
 export interface TeachingSession {
   id: string;
   teaching_date: string;
+  session_fee?: number;
   subject: Subject;
   student_id: string;
   created_at: string;

@@ -39,8 +39,13 @@ export function Statistics({
     return acc;
   }, {} as Record<Subject, number>);
 
-  const pricePerSession = salaryPerSession || PRICE_PER_SESSION;
-  const totalIncome = totalDays * pricePerSession;
+  const pricePerSession = salaryPerSession ?? PRICE_PER_SESSION;
+  const rates = new Map<number, number>();
+  for (const session of sessions) {
+    const fee = session.session_fee ?? pricePerSession;
+    rates.set(fee, (rates.get(fee) ?? 0) + 1);
+  }
+  const totalIncome = Array.from(rates).reduce((sum, [fee, count]) => sum + fee * count, 0);
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat("vi-VN", {
@@ -200,6 +205,11 @@ export function Statistics({
               <div className="text-3xl font-extrabold text-[#0066cc] dark:text-blue-400 tracking-tight">
                 {formatCurrency(totalIncome)}
               </div>
+              {rates.size > 1 && (
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {Array.from(rates, ([fee, count]) => `${count} buổi × ${formatCurrency(fee)}`).join(" + ")}
+                </p>
+              )}
             </div>
 
             {/* QR Code Container - SIGNIFICANTLY ENLARGED QR CODE */}

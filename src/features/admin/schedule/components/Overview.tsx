@@ -91,14 +91,14 @@ export function Overview({ onOpenSettings, refreshKey }: OverviewProps) {
   const totalSessions = sessions.length;
   const totalIncome = sessions.reduce((sum, session) => {
     const student = students.find((s) => s.id === session.student_id);
-    return sum + (student?.salary_per_session || 0);
+    return sum + (session.session_fee ?? student?.salary_per_session ?? 0);
   }, 0);
 
   const studentStats: StudentStats[] = students
     .map((student) => {
       const studentSessions = sessions.filter((s) => s.student_id === student.id);
       const totalSessions = studentSessions.length;
-      const totalIncome = totalSessions * student.salary_per_session;
+      const totalIncome = studentSessions.reduce((sum, session) => sum + (session.session_fee ?? student.salary_per_session), 0);
 
       const subjects = studentSessions.reduce((acc, session) => {
         acc[session.subject] = (acc[session.subject] || 0) + 1;
@@ -116,7 +116,7 @@ export function Overview({ onOpenSettings, refreshKey }: OverviewProps) {
       const m = parseInt(dateParts[1], 10) - 1;
       if (m >= 0 && m < 12) {
         const student = students.find((s) => s.id === session.student_id);
-        monthlyIncomes[m] += (student?.salary_per_session || 0);
+        monthlyIncomes[m] += (session.session_fee ?? student?.salary_per_session ?? 0);
       }
     }
   });

@@ -107,7 +107,7 @@ export default async function ResultPage({
   const retryAllowed = !assignment.is_hidden && !isAssignmentClosed(assignment.due_at, Date.now()) &&
     (assignmentType !== "QUIZ" || parseQuizConfig(assignment)?.allowRetry !== false);
   const score = submission.score ?? 0;
-  const totalPoints = assignment?.total_score ?? questions?.reduce((sum: number, q: any) => sum + Number(q.points || 0), 0) ?? 0;
+  const totalPoints = 10; // Submission and regrade both normalize raw points to ten.
   const submittedAt = new Date(submission.submitted_at).toLocaleString("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
     hour: "2-digit",
@@ -172,7 +172,7 @@ export default async function ResultPage({
     return isQuestionUnanswered(q);
   }).length;
 
-  const percentage = totalPoints > 0 ? Number(((score / totalPoints) * 100).toFixed(1)) : 0;
+  const percentage = Number(((score / totalPoints) * 100).toFixed(1));
 
   // Đánh giá xếp loại thành tích (Apple Soft Modern Badge)
   const getPerformanceBadge = (pct: number) => {
